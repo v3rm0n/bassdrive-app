@@ -47,7 +47,7 @@ jobs:
         run: flutter pub get
 
       - name: Build Web PWA
-        run: flutter build web --release --base-href "/bassdrive-app/"
+        run: flutter build web --release --base-href "/"
 
       - name: Setup GitHub Pages
         uses: actions/configure-pages@v5
