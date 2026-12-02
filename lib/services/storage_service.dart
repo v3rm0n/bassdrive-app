@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/api_response.dart';
+import '../models/episode.dart';
 import '../models/listening_progress.dart';
 
 class StorageService {
@@ -12,6 +13,7 @@ class StorageService {
   static const String _archivesTimeKey = 'archives_listening_time';
   static const String _autoDownloadEnabledKey = 'auto_download_enabled';
   static const String _archiveCacheKey = 'cached_archive_response';
+  static const String _lastPlayedEpisodeKey = 'last_played_episode';
 
   static final StorageService _instance = StorageService._internal();
   factory StorageService() => _instance;
@@ -21,10 +23,14 @@ class StorageService {
   Set<String>? _favouritesCache;
   Set<String>? _completedCache;
   final ValueNotifier<int> _favouritesVersion = ValueNotifier<int>(0);
+  final ValueNotifier<int> _progressVersion = ValueNotifier<int>(0);
   final ValueNotifier<bool> _autoDownloadEnabled = ValueNotifier<bool>(false);
 
   /// Notifies listeners whenever the saved favourites set changes.
   ValueListenable<int> get favouritesListenable => _favouritesVersion;
+
+  /// Notifies listeners when listening progress is saved, completed or cleared.
+  ValueListenable<int> get progressListenable => _progressVersion;
 
   bool get autoDownloadEnabled => _autoDownloadEnabled.value;
   ValueListenable<bool> get autoDownloadListenable => _autoDownloadEnabled;
@@ -88,20 +94,46 @@ class StorageService {
 
     final key = '$_progressKey.${progress.episodeId}';
     await _prefs!.setString(key, jsonEncode(progress.toJson()));
+    _progressVersion.value++;
+  }
+
+  Future<void> saveLastPlayedEpisode(Episode episode) async {
+    if (_prefs == null) await initialize();
+
+    await _prefs!
+        .setString(_lastPlayedEpisodeKey, jsonEncode(episode.toJson()));
+  }
+
+  Future<Episode?> getLastPlayedEpisode() async {
+    try {
+      if (_prefs == null) await initialize();
+
+      final saved = _prefs!.getString(_lastPlayedEpisodeKey);
+      if (saved == null) return null;
+
+      return Episode.fromJson(jsonDecode(saved) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> clearLastPlayedEpisode() async {
+    if (_prefs == null) await initialize();
+
+    await _prefs!.remove(_lastPlayedEpisodeKey);
   }
 
   Future<ListeningProgress?> getProgress(String episodeId) async {
     if (_prefs == null) await initialize();
 
     final key = '$_progressKey.$episodeId';
-    final jsonString = _prefs!.getString(key);
-
-    // Check if episode is in completed list
     final isCompleted = _ensureCompletedCache().contains(episodeId);
 
-    if (jsonString == null) {
-      // If no progress but is completed, return a completed progress
-      if (isCompleted) {
+    try {
+      final jsonString = _prefs!.getString(key);
+      if (jsonString == null) {
+        // An episode can be marked completed before the first progress save.
+        if (!isCompleted) return null;
         return ListeningProgress(
           episodeId: episodeId,
           episodeName: '',
@@ -111,10 +143,7 @@ class StorageService {
           isCompleted: true,
         );
       }
-      return null;
-    }
 
-    try {
       final jsonMap = jsonDecode(jsonString) as Map<String, dynamic>;
       final progress = ListeningProgress.fromJson(jsonMap);
       // Ensure isCompleted is synced with the completed list
@@ -131,20 +160,23 @@ class StorageService {
     if (_prefs == null) await initialize();
 
     final allProgress = <String, ListeningProgress>{};
+    final completed = _ensureCompletedCache();
     final allKeys = _prefs!.getKeys().where(
           (key) => key.startsWith('$_progressKey.'),
         );
 
     for (final key in allKeys) {
-      final jsonString = _prefs!.getString(key);
-      if (jsonString != null) {
-        try {
-          final jsonMap = jsonDecode(jsonString) as Map<String, dynamic>;
-          final progress = ListeningProgress.fromJson(jsonMap);
-          allProgress[progress.episodeId] = progress;
-        } catch (e) {
-          // Skip invalid entries
-        }
+      try {
+        final jsonString = _prefs!.getString(key);
+        if (jsonString == null) continue;
+
+        final jsonMap = jsonDecode(jsonString) as Map<String, dynamic>;
+        final progress = ListeningProgress.fromJson(jsonMap);
+        allProgress[progress.episodeId] = completed.contains(progress.episodeId)
+            ? progress.copyWith(isCompleted: true)
+            : progress;
+      } catch (_) {
+        // Skip invalid entries.
       }
     }
 
@@ -166,11 +198,7 @@ class StorageService {
       await _prefs!.setStringList(_completedKey, completed.toList());
     }
 
-    // Also update the progress to mark it as completed
-    final existingProgress = await getProgress(episodeId);
-    if (existingProgress != null && !existingProgress.isCompleted) {
-      await saveProgress(existingProgress.copyWith(isCompleted: true));
-    }
+    _progressVersion.value++;
   }
 
   Future<List<String>> getCompletedEpisodes() async {
@@ -188,6 +216,7 @@ class StorageService {
 
     final key = '$_progressKey.$episodeId';
     await _prefs!.remove(key);
+    _progressVersion.value++;
   }
 
   Future<void> clearAllProgress() async {
@@ -202,6 +231,8 @@ class StorageService {
     }
     _completedCache?.clear();
     await _prefs!.remove(_completedKey);
+    await clearLastPlayedEpisode();
+    _progressVersion.value++;
   }
 
   /// Clears ALL app state from SharedPreferences - USE WITH CAUTION
@@ -214,6 +245,7 @@ class StorageService {
     _autoDownloadEnabled.value =
         _prefs!.getBool(_autoDownloadEnabledKey) ?? false;
     _favouritesVersion.value++;
+    _progressVersion.value++;
   }
 
   // ==================== FAVOURITES ====================

@@ -4,6 +4,7 @@ import 'package:bassdrive_radio/main.dart';
 import 'package:bassdrive_radio/models/api_response.dart';
 import 'package:bassdrive_radio/models/episode.dart';
 import 'package:bassdrive_radio/models/archive_day.dart';
+import 'package:bassdrive_radio/models/listening_progress.dart';
 import 'package:bassdrive_radio/models/show.dart';
 import 'package:bassdrive_radio/widgets/full_player.dart';
 import 'package:bassdrive_radio/services/api_service.dart';
@@ -17,12 +18,129 @@ import 'package:bassdrive_radio/widgets/adaptive_navigation.dart';
 import 'package:bassdrive_radio/widgets/mini_player.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:just_audio/just_audio.dart' as audio;
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     await StorageService().initialize();
+  });
+
+  for (final completed in [false, true]) {
+    testWidgets(
+        'HomeScreen ${completed ? 'skips completed' : 'restores paused'} episodes',
+        (tester) async {
+      final episode = _archiveResponse({'Monday': 'Saved show'})
+          .archive['Monday']!
+          .shows
+          .single
+          .episodes
+          .single;
+      final storage = StorageService();
+      final lastPlayed = DateTime.utc(2026, 12, 1);
+      await storage.saveLastPlayedEpisode(episode);
+      await storage.saveProgress(_progressFor(episode, lastPlayed));
+      if (completed) await storage.markEpisodeCompleted(episode.id);
+      final player = AudioPlayerService(player: _IdleAudioBackend());
+      addTearDown(player.dispose);
+
+      await tester
+          .pumpWidget(_archiveTestApp(_FailingApiService(), player: player));
+      await tester.pumpAndSettle();
+
+      if (completed) {
+        expect(player.state, PlayerState.idle);
+        expect(player.currentEpisode, isNull);
+        expect(await storage.getLastPlayedEpisode(), isNull);
+        expect(find.byType(FullPlayer), findsNothing);
+      } else {
+        expect(player.state, PlayerState.paused);
+        expect(player.currentEpisode?.id, episode.id);
+        expect(player.position, const Duration(minutes: 12));
+        expect(player.duration, const Duration(minutes: 58));
+        expect(find.text(episode.title), findsOneWidget);
+
+        await tester.pump(const Duration(seconds: 5));
+        expect((await storage.getProgress(episode.id))?.lastPlayed, lastPlayed);
+      }
+    });
+  }
+
+  testWidgets('Archive shelf shows recent unfinished episodes and opens Radio',
+      (tester) async {
+    final storage = StorageService();
+    final archive = _archiveResponse({
+      'Monday': 'Current episode',
+      'Tuesday': 'Finished episode',
+      'Wednesday': 'Unstarted episode',
+    });
+    final recent = archive.archive['Monday']!.shows.single.episodes.single;
+    final completed = archive.archive['Tuesday']!.shows.single.episodes.single;
+    final unstarted =
+        archive.archive['Wednesday']!.shows.single.episodes.single;
+    final older = Episode(
+      name: 'Older episode',
+      show: 'Retired show',
+      url: 'https://example.com/older.mp3',
+      encodedUrl: 'https://example.com/older.mp3',
+    );
+    final player = _FakeAudioPlayerService();
+    final api = _RefreshApiService(archive, archive);
+
+    await storage.saveProgress(_progressFor(recent, DateTime.utc(2026, 12, 2))
+        .copyWith(episodeName: 'Old metadata'));
+    await storage.saveProgress(_progressFor(older, DateTime.utc(2026, 12, 1)));
+    await storage
+        .saveProgress(_progressFor(completed, DateTime.utc(2026, 12, 3)));
+    await storage.markEpisodeCompleted(completed.id);
+    await storage.saveProgress(
+        _progressFor(unstarted, DateTime.utc(2026, 12, 4))
+            .copyWith(position: Duration.zero));
+
+    await tester.pumpWidget(_archiveTestApp(api, player: player));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+
+    final shelf = find.text('CONTINUE LISTENING');
+    final recentCard = find.text(recent.title);
+    final olderCard = find.text(older.title);
+    expect(shelf, findsOneWidget);
+    expect(tester.getTopLeft(recentCard).dx,
+        lessThan(tester.getTopLeft(olderCard).dx));
+    expect(find.text('12:00 / 58:00'), findsNWidgets(2));
+    expect(find.text(completed.title), findsNothing);
+    expect(find.text(unstarted.title), findsNothing);
+    expect(find.text('Old metadata'), findsNothing);
+
+    await tester.enterText(find.byType(TextField), 'Current');
+    await tester.pumpAndSettle();
+    expect(shelf, findsNothing);
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pumpAndSettle();
+    expect(shelf, findsOneWidget);
+
+    await storage.markEpisodeCompleted(recent.id);
+    await tester.pumpAndSettle();
+    expect(recentCard, findsNothing);
+    expect(olderCard, findsOneWidget);
+
+    await tester.tap(olderCard);
+    await tester.pumpAndSettle();
+    expect(player.episodeStarts, 1);
+    expect(player.currentEpisode?.toJson(), older.toJson());
+    expect(
+        tester
+            .widget<AdaptiveNavigation>(find.byType(AdaptiveNavigation))
+            .currentIndex,
+        0);
+    expect(find.byType(FullPlayer), findsOneWidget);
+
+    await storage.clearProgress(older.id);
+    await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    expect(shelf, findsNothing);
   });
 
   testWidgets('HomeScreen loading state uses status copy', (
@@ -620,14 +738,38 @@ void main() {
   });
 }
 
-Widget _archiveTestApp(ApiService api) => MaterialApp(
+Widget _archiveTestApp(ApiService api, {AudioPlayerService? player}) =>
+    MaterialApp(
       theme: AppTheme.darkTheme,
       home: HomeScreen(
         apiService: api,
-        playerService: _FakeAudioPlayerService(),
+        playerService: player ?? _FakeAudioPlayerService(),
         storageService: StorageService(),
       ),
     );
+
+ListeningProgress _progressFor(Episode episode, DateTime lastPlayed) =>
+    ListeningProgress(
+      episodeId: episode.id,
+      episodeName: episode.name,
+      showName: episode.show,
+      position: const Duration(minutes: 12),
+      duration: const Duration(minutes: 58),
+      lastPlayed: lastPlayed,
+    );
+
+class _IdleAudioBackend extends Fake implements audio.AudioPlayer {
+  @override
+  Stream<audio.PlayerState> get playerStateStream => const Stream.empty();
+  @override
+  Stream<Duration> get positionStream => const Stream.empty();
+  @override
+  Stream<Duration?> get durationStream => const Stream.empty();
+  @override
+  Stream<audio.PlayerException> get errorStream => const Stream.empty();
+  @override
+  Future<void> dispose() async {}
+}
 
 ApiResponse _archiveResponse(Map<String, String?> showsByDay) => ApiResponse(
       live: 'https://example.com/live',

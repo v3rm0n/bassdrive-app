@@ -132,8 +132,29 @@ class _HomeScreenState extends State<HomeScreen> {
 
     _loadData();
     _playerService.addListener(_onPlayerStateChanged);
+    unawaited(_restoreLastEpisode());
     _progressTimer =
         Timer.periodic(const Duration(seconds: 5), (_) => _saveProgress());
+  }
+
+  Future<void> _restoreLastEpisode() async {
+    final player = _playerService;
+    if (player.isLive || player.currentEpisode != null) return;
+
+    final episode = await _storageService.getLastPlayedEpisode();
+    if (episode == null || !mounted) return;
+
+    final progress = await _storageService.getProgress(episode.id);
+    if (!mounted || player.isLive || player.currentEpisode != null) return;
+    if (progress?.isCompleted == true) {
+      await _storageService.clearLastPlayedEpisode();
+      return;
+    }
+    player.restoreEpisode(
+      episode,
+      position: progress?.position ?? Duration.zero,
+      duration: progress?.duration ?? Duration.zero,
+    );
   }
 
   @override
@@ -187,7 +208,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final episode = player.currentEpisode;
     if (episode == null ||
         player.isLive ||
-        !(player.isPlaying || player.state == PlayerState.paused)) {
+        !(player.isPlaying || player.state == PlayerState.paused) ||
+        player.isEpisodeRestored) {
       return;
     }
 

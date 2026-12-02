@@ -41,6 +41,79 @@ void main() {
   });
   tearDown(() => service.dispose());
 
+  test('restore keeps the episode paused without loading audio', () async {
+    const position = Duration(minutes: 12);
+    const duration = Duration(hours: 1);
+    var notifications = 0;
+    service.addListener(() => notifications++);
+
+    service.restoreEpisode(episode, position: position, duration: duration);
+    backend.events.add(audio.PlayerState(false, audio.ProcessingState.idle));
+    service.restoreEpisode(episode);
+
+    expect(service.currentEpisode, same(episode));
+    expect(service.state, PlayerState.paused);
+    expect(service.position, position);
+    expect(service.duration, duration);
+    expect(service.isLive, isFalse);
+    expect(service.error, isNull);
+    expect(backend.loaded, isNull);
+    expect(backend.playing, isFalse);
+    expect(notifications, 1);
+  });
+
+  test('play loads a restored episode at its saved position', () async {
+    const position = Duration(minutes: 12);
+    downloads.local.complete(null);
+    service.restoreEpisode(episode, position: position);
+
+    await service.play();
+
+    expect(backend.loaded, Uri.parse(episode.encodedUrl));
+    expect(backend.position, position);
+    expect(service.state, PlayerState.playing);
+  });
+
+  test('seeking before play changes where the restored episode starts',
+      () async {
+    const position = Duration(minutes: 23);
+    downloads.local.complete(null);
+    service.restoreEpisode(episode, position: const Duration(minutes: 12));
+
+    await service.seek(position);
+    expect(service.position, position);
+    expect(backend.loaded, isNull);
+    expect(backend.position, Duration.zero);
+
+    await service.play();
+    expect(backend.position, position);
+  });
+
+  test('playback saves the episode and clears it on live, stop and completion',
+      () async {
+    final storage = StorageService();
+    downloads.local.complete(null);
+
+    await service.playEpisode(episode);
+    await (await SharedPreferences.getInstance()).reload();
+    expect((await storage.getLastPlayedEpisode())?.toJson(), episode.toJson());
+
+    await service.playLiveStream('https://example.com/live');
+    expect(await storage.getLastPlayedEpisode(), isNull);
+    service.restoreEpisode(episode);
+    expect(service.isLive, isTrue);
+    expect(service.currentEpisode, isNull);
+
+    await service.playEpisode(episode);
+    await service.stop();
+    expect(await storage.getLastPlayedEpisode(), isNull);
+
+    await service.playEpisode(episode);
+    backend.events
+        .add(audio.PlayerState(true, audio.ProcessingState.completed));
+    expect(await storage.getLastPlayedEpisode(), isNull);
+  });
+
   test('the opt-in is persisted, observable, and cleared with app state',
       () async {
     final storage = StorageService();
@@ -174,6 +247,8 @@ class _AudioBackend extends Fake implements audio.AudioPlayer {
   final events = StreamController<audio.PlayerState>.broadcast(sync: true);
   final playback = Completer<void>();
   Uri? loaded;
+  @override
+  audio.AudioSource? audioSource;
 
   @override
   Stream<audio.PlayerState> get playerStateStream => events.stream;
@@ -198,6 +273,7 @@ class _AudioBackend extends Fake implements audio.AudioPlayer {
       int? initialIndex,
       Duration? initialPosition}) async {
     loaded = (source as audio.UriAudioSource).uri;
+    audioSource = source;
     position = initialPosition ?? Duration.zero;
     return duration;
   }
@@ -206,6 +282,11 @@ class _AudioBackend extends Fake implements audio.AudioPlayer {
   Future<void> play() {
     playing = true;
     return playback.future;
+  }
+
+  @override
+  Future<void> stop() async {
+    playing = false;
   }
 
   @override

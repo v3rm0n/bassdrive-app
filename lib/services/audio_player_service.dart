@@ -24,6 +24,7 @@ class AudioPlayerService extends ChangeNotifier {
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
   bool _isLive = false;
+  bool _isEpisodeRestored = false;
   String? _error;
 
   // Artwork cache for iOS lock screen
@@ -74,22 +75,22 @@ class AudioPlayerService extends ChangeNotifier {
 
   void _initializePlayer() {
     _subscriptions.add(_player.positionStream.listen((position) {
-      if (_changingSource) return;
+      if (_changingSource || _isEpisodeRestored) return;
       _position = position;
       notifyListeners();
     }));
     _subscriptions.add(_player.durationStream.listen((duration) {
-      if (_changingSource) return;
+      if (_changingSource || _isEpisodeRestored) return;
       _duration = duration ?? Duration.zero;
       notifyListeners();
     }));
     _subscriptions.add(_player.playerStateStream.listen((state) {
-      if (!_changingSource && !hasError) {
+      if (!_changingSource && !_isEpisodeRestored && !hasError) {
         _updatePlayerState(state.processingState, state.playing);
       }
     }));
     _subscriptions.add(_player.errorStream.listen((error) {
-      if (!_changingSource) _reportError(error);
+      if (!_changingSource && !_isEpisodeRestored) _reportError(error);
     }));
   }
 
@@ -105,6 +106,7 @@ class AudioPlayerService extends ChangeNotifier {
     if (processing == ProcessingState.completed) {
       final episode = _currentEpisode;
       _stopListeningTimeTracking();
+      unawaited(_storageService.clearLastPlayedEpisode());
       if (episode != null) {
         unawaited(_storageService.markEpisodeCompleted(episode.id));
       }
@@ -167,6 +169,10 @@ class AudioPlayerService extends ChangeNotifier {
   PlayerState get state => _state;
   Episode? get currentEpisode => _currentEpisode;
   bool get isLive => _isLive;
+
+  /// Whether the episode is displayed from saved metadata before audio loads.
+  bool get isEpisodeRestored => _isEpisodeRestored;
+
   Duration get position => _position;
   Duration get duration => _duration;
   String? get error => _error;
@@ -174,6 +180,25 @@ class AudioPlayerService extends ChangeNotifier {
   bool get isPlaying => _state == PlayerState.playing;
   bool get isLoading =>
       _state == PlayerState.loading || _state == PlayerState.buffering;
+
+  void restoreEpisode(
+    Episode episode, {
+    Duration position = Duration.zero,
+    Duration duration = Duration.zero,
+  }) {
+    if (_isLive || _currentEpisode != null || _state != PlayerState.idle) {
+      return;
+    }
+
+    _isEpisodeRestored = true;
+    _currentEpisode = episode;
+    _isLive = false;
+    _state = PlayerState.paused;
+    _position = position;
+    _duration = duration;
+    _error = null;
+    notifyListeners();
+  }
 
   Future<void> playLiveStream(String url) {
     _liveStreamUrl = url;
@@ -190,12 +215,18 @@ class AudioPlayerService extends ChangeNotifier {
     _stopListeningTimeTracking();
     _downloadService.cancelAutoDownloads();
     _changingSource = true;
+    _isEpisodeRestored = false;
     _state = PlayerState.loading;
     _currentEpisode = episode;
     _isLive = episode == null;
     _error = null;
     _position = Duration.zero;
     _duration = Duration.zero;
+    if (episode == null) {
+      unawaited(_storageService.clearLastPlayedEpisode());
+    } else {
+      unawaited(_storageService.saveLastPlayedEpisode(episode));
+    }
     notifyListeners();
 
     try {
@@ -270,6 +301,11 @@ class AudioPlayerService extends ChangeNotifier {
     final episode = _currentEpisode;
     if (hasError && episode != null) {
       await playEpisode(episode);
+    } else if (episode != null &&
+        (_isEpisodeRestored || _player.audioSource == null)) {
+      if (!_changingSource) {
+        await playEpisode(episode, startPosition: _position);
+      }
     } else if (_player.audioSource == null || hasError) {
       if (_liveStreamUrl != null) await playLiveStream(_liveStreamUrl!);
     } else {
@@ -282,7 +318,7 @@ class AudioPlayerService extends ChangeNotifier {
   }
 
   Future<void> togglePlayPause() async {
-    if (_player.playing && !hasError) {
+    if (!_isEpisodeRestored && _player.playing && !hasError) {
       await pause();
     } else {
       await play();
@@ -290,6 +326,13 @@ class AudioPlayerService extends ChangeNotifier {
   }
 
   Future<void> seek(Duration position) async {
+    if (_currentEpisode != null &&
+        (_isEpisodeRestored ||
+            (!_changingSource && _player.audioSource == null))) {
+      _position = position;
+      notifyListeners();
+      return;
+    }
     await _player.seek(position);
   }
 
@@ -300,6 +343,8 @@ class AudioPlayerService extends ChangeNotifier {
     await _player.stop();
     if (request != _request) return;
     _changingSource = false;
+    _isEpisodeRestored = false;
+    unawaited(_storageService.clearLastPlayedEpisode());
     _error = null;
     _currentEpisode = null;
     _isLive = false;

@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/archive_day.dart';
+import '../models/episode.dart';
+import '../models/listening_progress.dart';
 import '../models/show.dart';
 import '../services/audio_player_service.dart';
 import '../services/storage_service.dart';
@@ -40,6 +42,8 @@ class _ArchiveScreenState extends State<ArchiveScreen>
   ];
 
   late TabController _tabController;
+  late Future<List<ListeningProgress>> _recentProgress;
+  late Map<String, Episode> _episodesById;
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   bool _isSearching = false;
@@ -48,11 +52,24 @@ class _ArchiveScreenState extends State<ArchiveScreen>
   void initState() {
     super.initState();
     _tabController = _createTabController(widget.archive.keys.toList());
+    _episodesById = _indexEpisodes();
+    _recentProgress = widget.storageService.getRecentProgress(limit: 10);
+    widget.storageService.progressListenable
+        .addListener(_refreshRecentProgress);
   }
 
   @override
   void didUpdateWidget(ArchiveScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.storageService != widget.storageService) {
+      oldWidget.storageService.progressListenable
+          .removeListener(_refreshRecentProgress);
+      widget.storageService.progressListenable
+          .addListener(_refreshRecentProgress);
+      _recentProgress = widget.storageService.getRecentProgress(limit: 10);
+    }
+    if (oldWidget.archive != widget.archive) _episodesById = _indexEpisodes();
+
     final oldDays = oldWidget.archive.keys.toList();
     final days = widget.archive.keys.toList();
     if (listEquals(oldDays, days)) return;
@@ -76,9 +93,23 @@ class _ArchiveScreenState extends State<ArchiveScreen>
 
   @override
   void dispose() {
+    widget.storageService.progressListenable
+        .removeListener(_refreshRecentProgress);
     _tabController.dispose();
     _searchController.dispose();
     super.dispose();
+  }
+
+  Map<String, Episode> _indexEpisodes() => {
+        for (final day in widget.archive.values)
+          for (final show in day.shows)
+            for (final episode in show.episodes) episode.id: episode,
+      };
+
+  void _refreshRecentProgress() {
+    setState(() {
+      _recentProgress = widget.storageService.getRecentProgress(limit: 10);
+    });
   }
 
   int get _totalShowsCount {
@@ -190,10 +221,75 @@ class _ArchiveScreenState extends State<ArchiveScreen>
               },
             ),
           ),
+          FutureBuilder<List<ListeningProgress>>(
+            key: ObjectKey(widget.storageService),
+            future: _recentProgress,
+            builder: (context, snapshot) {
+              if (_isSearching) return const SizedBox.shrink();
+
+              final unfinished = (snapshot.data ?? const <ListeningProgress>[])
+                  .where((p) => !p.isCompleted && p.position > Duration.zero)
+                  .toList();
+              if (unfinished.isEmpty) return const SizedBox.shrink();
+
+              return _buildContinueListening(unfinished);
+            },
+          ),
           Expanded(
             child: _isSearching
                 ? _buildSearchResults(_getAllFilteredShows(), theme)
                 : _buildSchedule(days, theme),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildContinueListening(List<ListeningProgress> progress) {
+    final cardHeight = 48 + MediaQuery.textScalerOf(context).scale(52);
+    return Container(
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AppColors.outline)),
+      ),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+            child: Text(
+              'CONTINUE LISTENING',
+              style: AppTypography.kicker(color: AppColors.signal),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          SizedBox(
+            height: cardHeight,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+              itemCount: progress.length,
+              separatorBuilder: (context, index) =>
+                  const SizedBox(width: AppSpacing.xs),
+              itemBuilder: (context, index) {
+                final item = progress[index];
+                final episode = _episodesById[item.episodeId] ??
+                    Episode(
+                      name: item.episodeName,
+                      show: item.showName,
+                      url: item.episodeId,
+                      encodedUrl: item.episodeId,
+                    );
+                return _ContinueListeningCard(
+                  episode: episode,
+                  progress: item,
+                  onTap: () {
+                    widget.playerService.playEpisode(episode);
+                    widget.onPlayEpisode?.call();
+                  },
+                );
+              },
+            ),
           ),
         ],
       ),
@@ -350,6 +446,77 @@ class _ArchiveScreenState extends State<ArchiveScreen>
           },
         );
       },
+    );
+  }
+}
+
+class _ContinueListeningCard extends StatelessWidget {
+  const _ContinueListeningCard({
+    required this.episode,
+    required this.progress,
+    required this.onTap,
+  });
+
+  final Episode episode;
+  final ListeningProgress progress;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final progressLabel = (progress.duration ?? Duration.zero) > Duration.zero
+        ? '${progress.formattedPosition} / ${progress.formattedDuration}'
+        : progress.formattedPosition;
+
+    return SizedBox(
+      width: 236,
+      child: Material(
+        color: AppColors.surface,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(AppRadii.md)),
+          side: BorderSide(color: AppColors.outlineStrong),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.sm),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  episode.show.toUpperCase(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.kicker(
+                      size: 10, color: AppColors.textSecondary),
+                ),
+                Text(
+                  episode.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: textTheme.titleMedium,
+                ),
+                Text(
+                  progressLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: textTheme.labelSmall,
+                ),
+                LinearProgressIndicator(
+                  value: progress.progressPercentage,
+                  minHeight: 3,
+                  color: AppColors.signal,
+                  backgroundColor: AppColors.outline,
+                  borderRadius:
+                      const BorderRadius.all(Radius.circular(AppRadii.xs)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
