@@ -438,10 +438,13 @@ class _MobileBottomNav extends StatelessWidget {
       ),
       child: SafeArea(
         top: false,
+        minimum: const EdgeInsets.only(bottom: 6),
         child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.xs,
-            vertical: 6,
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.xs,
+            6,
+            AppSpacing.xs,
+            0,
           ),
           child: Row(
             children: [

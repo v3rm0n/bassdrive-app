@@ -44,6 +44,12 @@
       user-select: none;
     }
 
+    @media (display-mode: standalone) {
+      html, body {
+        height: 100vh;
+      }
+    }
+
     #safe-area-probe {
       position: fixed;
       top: 0;
@@ -162,6 +168,47 @@
           (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
       }
 
+      function isPortraitOrientation() {
+        if (window.screen && window.screen.orientation && typeof window.screen.orientation.angle === 'number') {
+          return window.screen.orientation.angle % 180 === 0;
+        }
+        if (typeof window.orientation === 'number') {
+          return window.orientation % 180 === 0;
+        }
+        return window.innerHeight >= window.innerWidth;
+      }
+
+      // In iOS standalone PWAs with black-translucent + viewport-fit=cover,
+      // WebKit sizes html (100%) to screenHeight - safeAreaTop, leaving a
+      // ~59-62px chin gap below Flutter's canvas because Flutter on iOS sizes
+      // itself from document.documentElement.clientHeight. Lock html/body to
+      // the full physical screen height on standalone iPhones.
+      function syncStandaloneViewport() {
+        if (!isIosDevice() || !isStandalonePwa()) return false;
+        var sw = window.screen ? window.screen.width : 0;
+        var sh = window.screen ? window.screen.height : 0;
+        var minDim = Math.min(sw, sh);
+        var maxDim = Math.max(sw, sh);
+        var isIphone = minDim > 0 && minDim < 768;
+        if (!isIphone) return false;
+
+        var targetHeight = isPortraitOrientation() ? maxDim : minDim;
+        if (targetHeight <= 0) return false;
+
+        var docH = document.documentElement.clientHeight || 0;
+        var bodyH = document.body ? document.body.clientHeight : targetHeight;
+        if (Math.abs(docH - targetHeight) > 1 || Math.abs(bodyH - targetHeight) > 1) {
+          var px = targetHeight + 'px';
+          document.documentElement.style.height = px;
+          if (document.body) {
+            document.body.style.height = px;
+            document.body.style.bottom = 'auto';
+          }
+          return true;
+        }
+        return false;
+      }
+
       function readSafeAreaInsets() {
         var probe = document.getElementById('safe-area-probe');
         var top = 0, right = 0, bottom = 0, left = 0;
@@ -182,7 +229,7 @@
           var maxDim = Math.max(sw, sh);
           var isFaceIdIphone = minDim > 0 && minDim < 768 && maxDim >= 812;
           if (isFaceIdIphone) {
-            var isPortrait = window.innerHeight >= window.innerWidth;
+            var isPortrait = isPortraitOrientation();
             if (bottom === 0) {
               bottom = isPortrait ? 34 : 21;
             }
@@ -218,6 +265,7 @@
 
       function updateSafeArea() {
         var mutatedViewport = ensureViewportFitCover();
+        var resizedStandalone = syncStandaloneViewport();
         var next = readSafeAreaInsets();
         var changed =
           next.top !== currentInsets.top ||
@@ -233,7 +281,7 @@
           );
         }
 
-        if (mutatedViewport) {
+        if (mutatedViewport || resizedStandalone) {
           requestAnimationFrame(function () {
             notifyViewportResize();
             updateSafeArea();
