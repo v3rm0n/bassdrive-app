@@ -17,6 +17,72 @@ void main() {
     await StorageService().initialize();
   });
 
+  testWidgets('sleep timer selects a preset, extends it, and turns it off',
+      (tester) async {
+    final player = _FakeAudioPlayerService(isLive: true);
+    await _pumpDownloadPlayer(tester, player, _FakeDownloadService());
+
+    Future<void> openSheet() async {
+      await tester.tap(find.byTooltip('Sleep timer'));
+      await tester.pumpAndSettle();
+    }
+
+    await openSheet();
+    expect(find.text('Sleep timer'), findsOneWidget);
+    expect(find.text('End of episode'), findsNothing);
+    expect(find.text('+5 minutes'), findsNothing);
+    expect(find.text('Turn off timer'), findsNothing);
+    for (final minutes in [15, 30, 45, 60]) {
+      expect(find.text('$minutes minutes'), findsOneWidget);
+    }
+
+    await tester.tap(find.text('60 minutes'));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.byIcon(Icons.bedtime), findsOneWidget);
+    expect(find.text('1:00:00'), findsOneWidget);
+
+    await openSheet();
+    await tester.tap(find.text('+5 minutes'));
+    await tester.pumpAndSettle();
+    expect(find.text('1:05:00'), findsOneWidget);
+
+    player.setSleepTimer(const Duration(minutes: 14, seconds: 32));
+    await tester.pump();
+    expect(find.text('14:32'), findsOneWidget);
+
+    await openSheet();
+    await tester.tap(find.text('Turn off timer'));
+    await tester.pumpAndSettle();
+    expect(find.text('14:32'), findsNothing);
+    expect(find.byIcon(Icons.bedtime_outlined), findsOneWidget);
+  });
+
+  testWidgets('sleep timer can stop at the end of an archive episode',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final player = _FakeAudioPlayerService(currentEpisode: _archiveEpisode);
+    await _pumpDownloadPlayer(tester, player, _FakeDownloadService());
+
+    await tester.tap(find.byTooltip('Sleep timer'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('End of episode'));
+    await tester.pumpAndSettle();
+    expect(player.sleepTimerEndOfEpisode, isTrue);
+    expect(find.text('END'), findsOneWidget);
+    expect(find.text('Switch to live'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Sleep timer'));
+    await tester.pumpAndSettle();
+    expect(find.text('+5 minutes'), findsNothing);
+    await tester.tap(find.text('Turn off timer'));
+    await tester.pumpAndSettle();
+    expect(find.text('END'), findsNothing);
+    expect(player.hasSleepTimer, isFalse);
+  });
+
   testWidgets('Settings changes auto-caching and confirms app state reset', (
     tester,
   ) async {
@@ -515,6 +581,42 @@ class _FakeAudioPlayerService extends ChangeNotifier
   int playLiveCalls = 0;
   int togglePlayPauseCalls = 0;
   String? lastLiveUrl;
+
+  @override
+  Duration? sleepTimerRemaining;
+
+  @override
+  bool sleepTimerEndOfEpisode = false;
+
+  @override
+  bool get hasSleepTimer =>
+      sleepTimerRemaining != null || sleepTimerEndOfEpisode;
+
+  @override
+  void setSleepTimer(Duration duration) {
+    sleepTimerEndOfEpisode = false;
+    sleepTimerRemaining = duration;
+    notifyListeners();
+  }
+
+  @override
+  void extendSleepTimer(Duration extra) {
+    setSleepTimer((sleepTimerRemaining ?? Duration.zero) + extra);
+  }
+
+  @override
+  void setSleepTimerEndOfEpisode() {
+    sleepTimerRemaining = null;
+    sleepTimerEndOfEpisode = true;
+    notifyListeners();
+  }
+
+  @override
+  void cancelSleepTimer() {
+    sleepTimerRemaining = null;
+    sleepTimerEndOfEpisode = false;
+    notifyListeners();
+  }
 
   @override
   PlayerState get state => _state;

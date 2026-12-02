@@ -183,6 +183,134 @@ class _FullPlayerState extends State<FullPlayer> {
     );
   }
 
+  Widget _buildSleepTimerButton(BuildContext context) {
+    final service = widget.playerService;
+    void openSheet() => _showSleepTimerSheet(context);
+
+    if (!service.hasSleepTimer) {
+      return IconButton(
+        icon: const Icon(Icons.bedtime_outlined),
+        tooltip: 'Sleep timer',
+        onPressed: openSheet,
+      );
+    }
+
+    final remaining = service.sleepTimerRemaining;
+    final label = remaining == null ? 'END' : _formatSleepCountdown(remaining);
+    return Tooltip(
+      message: 'Sleep timer',
+      child: TextButton.icon(
+        onPressed: openSheet,
+        icon: const Icon(Icons.bedtime, size: 16),
+        label: Text(
+          label,
+          semanticsLabel: remaining == null ? 'End of episode' : null,
+          style: const TextStyle(fontFeatures: AppTypography.tabular),
+        ),
+        style: TextButton.styleFrom(
+          foregroundColor: AppColors.signal,
+          backgroundColor: AppColors.signalSurface,
+          side: const BorderSide(color: AppColors.signal),
+          shape: const StadiumBorder(),
+          minimumSize: const Size(0, 32),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+        ),
+      ),
+    );
+  }
+
+  String _formatSleepCountdown(Duration remaining) {
+    final totalSeconds =
+        (remaining.inMicroseconds / Duration.microsecondsPerSecond).ceil();
+    final hours = totalSeconds ~/ 3600;
+    final minutes = totalSeconds ~/ 60 % 60;
+    final seconds = (totalSeconds % 60).toString().padLeft(2, '0');
+    return hours > 0
+        ? '$hours:${minutes.toString().padLeft(2, '0')}:$seconds'
+        : '$minutes:$seconds';
+  }
+
+  void _showSleepTimerSheet(BuildContext context) {
+    final service = widget.playerService;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      showDragHandle: true,
+      useSafeArea: true,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadii.xl)),
+      ),
+      builder: (context) {
+        void select(VoidCallback action) {
+          action();
+          Navigator.pop(context);
+        }
+
+        return SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.only(bottom: AppSpacing.md),
+            child: ListenableBuilder(
+              listenable: service,
+              builder: (context, _) => Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.md,
+                      0,
+                      AppSpacing.md,
+                      AppSpacing.sm,
+                    ),
+                    child: Text(
+                      'Sleep timer',
+                      style: AppTypography.display(size: 28),
+                    ),
+                  ),
+                  for (final minutes in [15, 30, 45, 60])
+                    ListTile(
+                      leading: const Icon(Icons.bedtime_outlined),
+                      title: Text('$minutes minutes'),
+                      onTap: () => select(
+                        () => service.setSleepTimer(Duration(minutes: minutes)),
+                      ),
+                    ),
+                  if (service.currentEpisode != null && !service.isLive)
+                    ListTile(
+                      leading: const Icon(Icons.skip_next_outlined),
+                      title: const Text('End of episode'),
+                      onTap: () => select(service.setSleepTimerEndOfEpisode),
+                    ),
+                  if (service.sleepTimerRemaining != null)
+                    ListTile(
+                      leading: const Icon(Icons.more_time),
+                      title: const Text('+5 minutes'),
+                      onTap: () => select(
+                        () => service
+                            .extendSleepTimer(const Duration(minutes: 5)),
+                      ),
+                    ),
+                  if (service.hasSleepTimer) ...[
+                    const Divider(color: AppColors.outline),
+                    ListTile(
+                      leading: const Icon(Icons.timer_off_outlined),
+                      title: const Text('Turn off timer'),
+                      iconColor: AppColors.error,
+                      textColor: AppColors.error,
+                      onTap: () => select(service.cancelSleepTimer),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Future<void> _handlePlayButton() async {
     final hasContent = widget.playerService.isLive ||
         widget.playerService.currentEpisode != null;
@@ -226,6 +354,7 @@ class _FullPlayerState extends State<FullPlayer> {
     return Scaffold(
       body: SafeArea(
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(
@@ -234,97 +363,101 @@ class _FullPlayerState extends State<FullPlayer> {
                 AppSpacing.sm,
                 AppSpacing.xxs,
               ),
-              child: Row(
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: isArchive && liveStreamUrl != null
-                          ? OutlinedButton.icon(
-                              onPressed: () => widget.playerService
-                                  .playLiveStream(liveStreamUrl),
-                              icon: const Icon(Icons.sensors_rounded, size: 18),
-                              label: const Text('Switch to live'),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: AppColors.onAir,
-                                backgroundColor: AppColors.onAirSurface,
-                                side: const BorderSide(color: AppColors.onAir),
-                                shape: const StadiumBorder(),
-                                minimumSize: const Size(0, 36),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: AppSpacing.sm,
+                  isArchive && liveStreamUrl != null
+                      ? OutlinedButton.icon(
+                          onPressed: () => widget.playerService
+                              .playLiveStream(liveStreamUrl),
+                          icon: const Icon(Icons.sensors_rounded, size: 16),
+                          label: const Text('Switch to live'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.onAir,
+                            backgroundColor: AppColors.onAirSurface,
+                            side: const BorderSide(color: AppColors.onAir),
+                            shape: const StadiumBorder(),
+                            minimumSize: const Size(0, 36),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.xs,
+                            ),
+                          ),
+                        )
+                      : Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.sm,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.surface,
+                            borderRadius: BorderRadius.circular(AppRadii.sm),
+                            border: Border.all(color: AppColors.outline),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  color: viewState.isPlaying
+                                      ? (viewState.isLive
+                                          ? AppColors.onAir
+                                          : AppColors.signal)
+                                      : AppColors.textMuted,
+                                  shape: BoxShape.circle,
                                 ),
                               ),
-                            )
-                          : Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: AppSpacing.sm,
-                                vertical: 5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.surface,
-                                borderRadius:
-                                    BorderRadius.circular(AppRadii.sm),
-                                border: Border.all(color: AppColors.outline),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    width: 6,
-                                    height: 6,
-                                    decoration: BoxDecoration(
-                                      color: viewState.isPlaying
-                                          ? (viewState.isLive
-                                              ? AppColors.onAir
-                                              : AppColors.signal)
-                                          : AppColors.textMuted,
-                                      shape: BoxShape.circle,
-                                    ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  modeKicker,
+                                  style: AppTypography.kicker(
+                                    size: 10.5,
+                                    color: AppColors.textSecondary,
                                   ),
-                                  const SizedBox(width: 6),
-                                  Flexible(
-                                    child: Text(
-                                      modeKicker,
-                                      style: AppTypography.kicker(
-                                        size: 10.5,
-                                        color: AppColors.textSecondary,
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                                ),
                               ),
-                            ),
-                    ),
-                  ),
-                  if (isArchive) ...[
-                    IconButton(
-                      icon: Icon(
-                        _isFavourite ? Icons.favorite : Icons.favorite_border,
-                        color: _isFavourite
-                            ? AppColors.signal
-                            : AppColors.textSecondary,
+                            ],
+                          ),
+                        ),
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      _buildSleepTimerButton(context),
+                      if (isArchive) ...[
+                        IconButton(
+                          icon: Icon(
+                            _isFavourite
+                                ? Icons.favorite
+                                : Icons.favorite_border,
+                            color: _isFavourite
+                                ? AppColors.signal
+                                : AppColors.textSecondary,
+                          ),
+                          onPressed: _toggleFavourite,
+                          tooltip: _isFavourite
+                              ? 'Remove from favourites'
+                              : 'Add to favourites',
+                        ),
+                        if (DownloadService.isSupported)
+                          _buildDownloadButton(currentEpisode),
+                      ],
+                      IconButton(
+                        icon: const Icon(Icons.bar_chart),
+                        onPressed: _showStats,
+                        tooltip: 'Listening stats',
                       ),
-                      onPressed: _toggleFavourite,
-                      tooltip: _isFavourite
-                          ? 'Remove from favourites'
-                          : 'Add to favourites',
-                    ),
-                    if (DownloadService.isSupported)
-                      _buildDownloadButton(currentEpisode),
-                  ],
-                  IconButton(
-                    icon: const Icon(Icons.bar_chart),
-                    onPressed: _showStats,
-                    tooltip: 'Listening stats',
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.settings_outlined),
-                    onPressed: () => showSettingsSheet(
-                      context,
-                      storageService: widget.storageService,
-                    ),
-                    tooltip: 'Settings',
+                      IconButton(
+                        icon: const Icon(Icons.settings_outlined),
+                        onPressed: () => showSettingsSheet(
+                          context,
+                          storageService: widget.storageService,
+                        ),
+                        tooltip: 'Settings',
+                      ),
+                    ],
                   ),
                 ],
               ),

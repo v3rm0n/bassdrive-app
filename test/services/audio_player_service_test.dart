@@ -10,7 +10,7 @@ import 'package:just_audio/just_audio.dart' as audio;
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
 
   late _AudioBackend backend;
   late _Downloads downloads;
@@ -37,9 +37,120 @@ void main() {
     await StorageService().initialize();
     backend = _AudioBackend();
     downloads = _Downloads();
-    service = AudioPlayerService(player: backend, downloads: downloads);
+    service = AudioPlayerService(
+      player: backend,
+      downloads: downloads,
+      now: () => binding.clock.now(),
+    );
   });
   tearDown(() => service.dispose());
+
+  group('countdown sleep timer', () {
+    setUp(() => service.playLiveStream('https://example.com/live'));
+
+    testWidgets('fades, pauses on expiry and restores the base volume',
+        (tester) async {
+      service.setSleepTimer(const Duration(seconds: 8));
+
+      await tester.pump(const Duration(seconds: 3));
+      expect(service.sleepTimerRemaining, const Duration(seconds: 5));
+      expect(backend.volume, service.volume);
+
+      await tester.pump(const Duration(seconds: 2));
+      expect(backend.volume, closeTo(0.6, 0.001));
+      expect(backend.playing, isTrue);
+
+      await tester.pump(const Duration(seconds: 3));
+      expect(backend.pauseVolumes, [0.0]);
+      expect(service.state, PlayerState.paused);
+      expect(backend.volume, service.volume);
+      expect(service.sleepTimerRemaining, isNull);
+      expect(service.hasSleepTimer, isFalse);
+    });
+
+    testWidgets('cancelling during a short fade restores volume immediately',
+        (tester) async {
+      service.setSleepTimer(const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 1));
+      expect(backend.volume, closeTo(0.5, 0.001));
+
+      service.cancelSleepTimer();
+      expect(backend.volume, service.volume);
+      expect(service.hasSleepTimer, isFalse);
+      await tester.pump(const Duration(seconds: 2));
+      expect(backend.pauseVolumes, isEmpty);
+      expect(backend.playing, isTrue);
+    });
+
+    testWidgets('extending during a fade adds time and restores volume',
+        (tester) async {
+      service.setSleepTimer(const Duration(seconds: 10));
+      await tester.pump(const Duration(seconds: 8));
+      expect(backend.volume, closeTo(0.4, 0.001));
+
+      service.extendSleepTimer(const Duration(minutes: 5));
+      expect(
+          service.sleepTimerRemaining, const Duration(minutes: 5, seconds: 2));
+      expect(backend.volume, service.volume);
+      await tester.pump(const Duration(seconds: 3));
+      expect(
+          service.sleepTimerRemaining, const Duration(minutes: 4, seconds: 59));
+      expect(backend.pauseVolumes, isEmpty);
+      expect(backend.playing, isTrue);
+      service.cancelSleepTimer();
+    });
+
+    testWidgets('expiry during a source change leaves the new source paused',
+        (tester) async {
+      late Future<void> load;
+      await tester.runAsync(() async {
+        load = service.playEpisode(episode, startPosition: Duration.zero);
+      });
+      service.setSleepTimer(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(service.hasSleepTimer, isFalse);
+
+      await tester.runAsync(() async {
+        downloads.local.complete(null);
+        await load;
+      });
+      expect(backend.loaded, Uri.parse(episode.encodedUrl));
+      expect(service.state, PlayerState.paused);
+      expect(backend.playing, isFalse);
+    });
+  });
+
+  test('end-of-episode sleep timer pauses on completion and then clears',
+      () async {
+    downloads.local.complete(null);
+    await service.playEpisode(episode);
+    service.setSleepTimerEndOfEpisode();
+    expect(service.sleepTimerEndOfEpisode, isTrue);
+    expect(service.sleepTimerRemaining, isNull);
+    expect(service.hasSleepTimer, isTrue);
+
+    backend.processingState = audio.ProcessingState.completed;
+    backend.events.add(audio.PlayerState(true, backend.processingState));
+    expect(backend.playing, isFalse);
+    expect(service.hasSleepTimer, isFalse);
+  });
+
+  test('end-of-episode sleep timer clears on stop and on switching to live',
+      () async {
+    downloads.local.complete(null);
+    await service.playEpisode(episode);
+    service.setSleepTimerEndOfEpisode();
+    await service.stop();
+    expect(service.hasSleepTimer, isFalse);
+
+    await service.playEpisode(episode);
+    service.setSleepTimerEndOfEpisode();
+    await service.playLiveStream('https://example.com/live');
+    expect(service.hasSleepTimer, isFalse);
+    expect(backend.playing, isTrue);
+    service.setSleepTimerEndOfEpisode();
+    expect(service.hasSleepTimer, isFalse);
+  });
 
   test('restore keeps the episode paused without loading audio', () async {
     const position = Duration(minutes: 12);
@@ -263,9 +374,12 @@ class _AudioBackend extends Fake implements audio.AudioPlayer {
   @override
   Duration get duration => const Duration(hours: 1);
   @override
-  audio.ProcessingState get processingState => audio.ProcessingState.ready;
+  audio.ProcessingState processingState = audio.ProcessingState.ready;
   @override
   bool playing = false;
+  @override
+  double volume = 1.0;
+  final pauseVolumes = <double>[];
 
   @override
   Future<Duration?> setAudioSource(audio.AudioSource source,
@@ -282,6 +396,19 @@ class _AudioBackend extends Fake implements audio.AudioPlayer {
   Future<void> play() {
     playing = true;
     return playback.future;
+  }
+
+  @override
+  Future<void> setVolume(double volume) async {
+    this.volume = volume;
+  }
+
+  @override
+  Future<void> pause() async {
+    pauseVolumes.add(volume);
+    playing = false;
+    await Future<void>.value();
+    events.add(audio.PlayerState(false, processingState));
   }
 
   @override

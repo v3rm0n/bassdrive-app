@@ -974,6 +974,15 @@ class _FakeAudioPlayerService extends ChangeNotifier
   PlayerState get state => PlayerState.idle;
 
   @override
+  bool get hasSleepTimer => false;
+
+  @override
+  Duration? get sleepTimerRemaining => null;
+
+  @override
+  bool get sleepTimerEndOfEpisode => false;
+
+  @override
   Episode? currentEpisode;
 
   int episodeStarts = 0;

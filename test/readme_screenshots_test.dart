@@ -87,6 +87,14 @@ class _Player extends ChangeNotifier implements AudioPlayerService {
   final bool isPlaying;
   @override
   bool get isEpisodeRestored => false;
+
+  @override
+  bool get hasSleepTimer => false;
+
+  @override
+  Duration? get sleepTimerRemaining => null;
+  @override
+  bool get sleepTimerEndOfEpisode => false;
   @override
   Episode? currentEpisode;
   @override

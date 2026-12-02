@@ -14,8 +14,10 @@ class AudioPlayerService extends ChangeNotifier {
   final AudioPlayer _player;
   final StorageService _storageService = StorageService();
   final DownloadService _downloadService;
+  final DateTime Function() _now;
   int _request = 0;
   bool _changingSource = false;
+  bool _playOnSourceLoad = true;
   final _subscriptions = <StreamSubscription<dynamic>>[];
 
   PlayerState _state = PlayerState.idle;
@@ -26,6 +28,15 @@ class AudioPlayerService extends ChangeNotifier {
   bool _isLive = false;
   bool _isEpisodeRestored = false;
   String? _error;
+  final double _volume = 1.0;
+
+  static const _maxSleepFade = Duration(seconds: 5);
+  static const _sleepFadeTick = Duration(milliseconds: 100);
+  Timer? _sleepTimer;
+  DateTime? _sleepDeadline;
+  Duration _sleepFadeDuration = Duration.zero;
+  double _sleepVolumeScale = 1.0;
+  bool _sleepTimerEndOfEpisode = false;
 
   // Artwork cache for iOS lock screen
   Uri? _artworkUri;
@@ -36,9 +47,13 @@ class AudioPlayerService extends ChangeNotifier {
   Timer? _listeningTimeTimer;
   static const _listeningTimeInterval = Duration(seconds: 10);
 
-  AudioPlayerService({AudioPlayer? player, DownloadService? downloads})
-      : _player = player ?? AudioPlayer(),
-        _downloadService = downloads ?? DownloadService() {
+  AudioPlayerService({
+    AudioPlayer? player,
+    DownloadService? downloads,
+    DateTime Function()? now,
+  })  : _player = player ?? AudioPlayer(),
+        _downloadService = downloads ?? DownloadService(),
+        _now = now ?? DateTime.now {
     _initializePlayer();
   }
 
@@ -105,6 +120,8 @@ class AudioPlayerService extends ChangeNotifier {
     };
     if (processing == ProcessingState.completed) {
       final episode = _currentEpisode;
+      final pauseOnCompletion = _sleepTimerEndOfEpisode;
+      _sleepTimerEndOfEpisode = false;
       _stopListeningTimeTracking();
       unawaited(_storageService.clearLastPlayedEpisode());
       if (episode != null) {
@@ -112,6 +129,7 @@ class AudioPlayerService extends ChangeNotifier {
       }
       _currentEpisode = null;
       _isLive = false;
+      if (pauseOnCompletion) unawaited(_pauseForSleepTimer());
     }
     if (isPlaying) {
       _startListeningTimeTracking();
@@ -181,6 +199,97 @@ class AudioPlayerService extends ChangeNotifier {
   bool get isLoading =>
       _state == PlayerState.loading || _state == PlayerState.buffering;
 
+  double get volume => _volume;
+
+  Duration? get sleepTimerRemaining {
+    final remaining = _sleepDeadline?.difference(_now());
+    return remaining?.isNegative == true ? Duration.zero : remaining;
+  }
+
+  bool get sleepTimerEndOfEpisode => _sleepTimerEndOfEpisode;
+  bool get hasSleepTimer =>
+      sleepTimerRemaining != null || sleepTimerEndOfEpisode;
+
+  void setSleepTimer(Duration duration) {
+    _clearSleepTimer();
+    if (duration.isNegative) duration = Duration.zero;
+    _sleepDeadline = _now().add(duration);
+    _sleepFadeDuration = duration < _maxSleepFade ? duration : _maxSleepFade;
+    _scheduleSleepTick(sleepTimerRemaining!);
+    notifyListeners();
+  }
+
+  void extendSleepTimer(Duration extra) {
+    setSleepTimer((sleepTimerRemaining ?? Duration.zero) + extra);
+  }
+
+  void setSleepTimerEndOfEpisode() {
+    if (_isLive || _currentEpisode == null) return;
+    _clearSleepTimer();
+    _sleepTimerEndOfEpisode = true;
+    notifyListeners();
+  }
+
+  void cancelSleepTimer() {
+    _clearSleepTimer();
+    notifyListeners();
+  }
+
+  void _clearSleepTimer() {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepDeadline = null;
+    _sleepTimerEndOfEpisode = false;
+    unawaited(_setSleepVolumeScale(1.0));
+  }
+
+  void _scheduleSleepTick(Duration remaining) {
+    final untilFade = remaining - _sleepFadeDuration;
+    final interval =
+        untilFade > Duration.zero ? const Duration(seconds: 1) : _sleepFadeTick;
+    final untilNext = untilFade > Duration.zero ? untilFade : remaining;
+    final delay = untilNext < interval ? untilNext : interval;
+    _sleepTimer = Timer(delay, () => unawaited(_tickSleepTimer()));
+  }
+
+  Future<void> _tickSleepTimer() async {
+    final deadline = _sleepDeadline!;
+    final remaining = sleepTimerRemaining!;
+    if (remaining == Duration.zero) {
+      unawaited(_setSleepVolumeScale(0.0));
+      await _pauseForSleepTimer();
+      if (identical(_sleepDeadline, deadline)) cancelSleepTimer();
+      return;
+    }
+
+    if (remaining <= _sleepFadeDuration) {
+      unawaited(_setSleepVolumeScale(
+        remaining.inMicroseconds / _sleepFadeDuration.inMicroseconds,
+      ));
+    }
+    _scheduleSleepTick(remaining);
+    notifyListeners();
+  }
+
+  Future<void> _setSleepVolumeScale(double scale) async {
+    if (_sleepVolumeScale == scale) return;
+    _sleepVolumeScale = scale;
+    try {
+      await _player.setVolume(_volume * scale);
+    } catch (error) {
+      debugPrint('Failed to set sleep timer volume: $error');
+    }
+  }
+
+  Future<void> _pauseForSleepTimer() async {
+    if (_changingSource) _playOnSourceLoad = false;
+    try {
+      await pause();
+    } catch (error) {
+      debugPrint('Failed to pause for the sleep timer: $error');
+    }
+  }
+
   void restoreEpisode(
     Episode episode, {
     Duration position = Duration.zero,
@@ -215,8 +324,10 @@ class AudioPlayerService extends ChangeNotifier {
     _stopListeningTimeTracking();
     _downloadService.cancelAutoDownloads();
     _changingSource = true;
+    _playOnSourceLoad = true;
     _isEpisodeRestored = false;
     _state = PlayerState.loading;
+    if (episode?.id != _currentEpisode?.id) _sleepTimerEndOfEpisode = false;
     _currentEpisode = episode;
     _isLive = episode == null;
     _error = null;
@@ -258,7 +369,7 @@ class AudioPlayerService extends ChangeNotifier {
       _position = _player.position;
       _duration = _player.duration ?? Duration.zero;
       _changingSource = false;
-      unawaited(_play(request));
+      if (_playOnSourceLoad) unawaited(_play(request));
       _updatePlayerState(_player.processingState, _player.playing);
       if (episode != null &&
           localPath == null &&
@@ -343,6 +454,7 @@ class AudioPlayerService extends ChangeNotifier {
     await _player.stop();
     if (request != _request) return;
     _changingSource = false;
+    _sleepTimerEndOfEpisode = false;
     _isEpisodeRestored = false;
     unawaited(_storageService.clearLastPlayedEpisode());
     _error = null;
@@ -365,6 +477,8 @@ class AudioPlayerService extends ChangeNotifier {
 
   @override
   void dispose() {
+    _sleepTimer?.cancel();
+    _sleepDeadline = null;
     _stopListeningTimeTracking();
     ++_request;
     for (final subscription in _subscriptions) {
