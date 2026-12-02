@@ -5,6 +5,31 @@ import 'package:flutter/foundation.dart';
 mixin FakePlayerQueue on ChangeNotifier implements AudioPlayerService {
   final _queue = <Episode>[];
   String? registeredLiveStreamUrl;
+  @override
+  double volume = 1.0;
+  @override
+  bool isMuted = false;
+  @override
+  double get effectiveVolume => isMuted ? 0.0 : volume;
+
+  @override
+  Future<void> setVolume(double value) => _setVolume(value, unmute: true);
+
+  @override
+  Future<void> adjustVolume(double delta) =>
+      _setVolume(volume + delta, unmute: delta > 0);
+
+  Future<void> _setVolume(double value, {required bool unmute}) async {
+    volume = value.clamp(0.0, 1.0);
+    if (unmute && volume > 0) isMuted = false;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> toggleMute() async {
+    isMuted = !isMuted;
+    notifyListeners();
+  }
 
   @override
   void setLiveStreamUrl(String? url) => registeredLiveStreamUrl = url;

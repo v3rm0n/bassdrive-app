@@ -19,6 +19,7 @@ class StorageService {
   static const String _endOfEpisodeBehaviorKey = 'end_of_episode_behavior';
   static const String _archiveCacheKey = 'cached_archive_response';
   static const String _lastPlayedEpisodeKey = 'last_played_episode';
+  static const String _playbackVolumeKey = 'playback_volume';
 
   static final StorageService _instance = StorageService._internal();
   factory StorageService() => _instance;
@@ -34,6 +35,7 @@ class StorageService {
   final ValueNotifier<int> _progressVersion = ValueNotifier<int>(0);
   final ValueNotifier<bool> _autoDownloadEnabled = ValueNotifier<bool>(false);
   final _endOfEpisodeBehavior = ValueNotifier(EndOfEpisodeBehavior.stop);
+  double _playbackVolume = 1.0;
 
   /// Notifies listeners whenever the saved favourites set changes.
   ValueListenable<int> get favouritesListenable => _favouritesVersion;
@@ -51,9 +53,12 @@ class StorageService {
       _endOfEpisodeBehavior;
 
   bool get isInitialized => _prefs != null;
+  double get playbackVolume => _playbackVolume;
 
   Future<void> initialize() async {
     _prefs = await SharedPreferences.getInstance();
+    final savedVolume = _prefs!.get(_playbackVolumeKey);
+    _playbackVolume = savedVolume is double ? savedVolume.clamp(0.0, 1.0) : 1.0;
     _favouritesCache = (_prefs!.getStringList(_favouritesKey) ?? []).toSet();
     _completedCache = (_prefs!.getStringList(_completedKey) ?? []).toSet();
     _autoDownloadEnabled.value =
@@ -138,6 +143,17 @@ class StorageService {
           await _prefs!.setString(_endOfEpisodeBehaviorKey, behavior.name);
       if (!saved) throw StateError('Could not save end-of-episode behavior');
       _endOfEpisodeBehavior.value = behavior;
+    });
+  }
+
+  Future<void> setPlaybackVolume(double volume) {
+    return _queueAppStateWrite(() async {
+      if (_prefs == null) await initialize();
+
+      final clamped = volume.clamp(0.0, 1.0);
+      final saved = await _prefs!.setDouble(_playbackVolumeKey, clamped);
+      if (!saved) throw StateError('Could not save playback volume');
+      _playbackVolume = clamped;
     });
   }
 
@@ -335,6 +351,7 @@ class StorageService {
       _autoDownloadEnabled.value =
           _prefs!.getBool(_autoDownloadEnabledKey) ?? false;
       _endOfEpisodeBehavior.value = EndOfEpisodeBehavior.stop;
+      _playbackVolume = 1.0;
       _favouritesVersion.value++;
       _progressVersion.value++;
       _followedShowsVersion.value++;

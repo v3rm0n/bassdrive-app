@@ -48,7 +48,8 @@ class AudioPlayerService extends ChangeNotifier {
   String? _fallbackNowPlaying;
   bool _isEpisodeRestored = false;
   String? _error;
-  final double _volume = 1.0;
+  late double _volume;
+  bool _isMuted = false;
 
   static const _maxSleepFade = Duration(seconds: 5);
   static const _sleepFadeTick = Duration(milliseconds: 100);
@@ -78,7 +79,9 @@ class AudioPlayerService extends ChangeNotifier {
         _liveReconnectDelays = liveReconnectDelays == null
             ? _defaultLiveReconnectDelays
             : List.unmodifiable(liveReconnectDelays) {
+    _volume = _storageService.playbackVolume.clamp(0.0, 1.0);
     _initializePlayer();
+    unawaited(_applyVolume());
   }
 
   // Prepare artwork for iOS lock screen by copying asset to temp file
@@ -381,6 +384,37 @@ class AudioPlayerService extends ChangeNotifier {
       _state == PlayerState.loading || _state == PlayerState.buffering;
 
   double get volume => _volume;
+  bool get isMuted => _isMuted;
+  double get effectiveVolume => _isMuted ? 0.0 : _volume;
+
+  Future<void> setVolume(double volume) => _setVolume(volume, unmute: true);
+
+  Future<void> adjustVolume(double delta) =>
+      _setVolume(_volume + delta, unmute: delta > 0);
+
+  Future<void> _setVolume(double volume, {required bool unmute}) async {
+    _volume = volume.clamp(0.0, 1.0);
+    if (unmute && _volume > 0) _isMuted = false;
+    final applied = _applyVolume();
+    final saved = _storageService.setPlaybackVolume(_volume);
+    notifyListeners();
+    await Future.wait([applied, saved]);
+  }
+
+  Future<void> toggleMute() async {
+    _isMuted = !_isMuted;
+    final applied = _applyVolume();
+    notifyListeners();
+    await applied;
+  }
+
+  Future<void> _applyVolume() async {
+    try {
+      await _player.setVolume(effectiveVolume * _sleepVolumeScale);
+    } catch (error) {
+      debugPrint('Failed to set playback volume: $error');
+    }
+  }
 
   Duration? get sleepTimerRemaining {
     final remaining = _sleepDeadline?.difference(_now());
@@ -437,7 +471,8 @@ class AudioPlayerService extends ChangeNotifier {
     final deadline = _sleepDeadline!;
     final remaining = sleepTimerRemaining!;
     if (remaining == Duration.zero) {
-      unawaited(_setSleepVolumeScale(0.0));
+      await _setSleepVolumeScale(0.0);
+      if (!identical(_sleepDeadline, deadline)) return;
       await _pauseForSleepTimer();
       if (identical(_sleepDeadline, deadline)) cancelSleepTimer();
       return;
@@ -455,11 +490,7 @@ class AudioPlayerService extends ChangeNotifier {
   Future<void> _setSleepVolumeScale(double scale) async {
     if (_sleepVolumeScale == scale) return;
     _sleepVolumeScale = scale;
-    try {
-      await _player.setVolume(_volume * scale);
-    } catch (error) {
-      debugPrint('Failed to set sleep timer volume: $error');
-    }
+    await _applyVolume();
   }
 
   Future<void> _pauseForSleepTimer() async {
@@ -583,6 +614,8 @@ class AudioPlayerService extends ChangeNotifier {
               : Uri.file(localPath),
           tag: item);
       _mediaHandler.publish(item);
+      await _applyVolume();
+      if (request != _request) return;
       await _player.setAudioSource(source, initialPosition: startPosition);
       if (request != _request) return;
       _position = _player.position;

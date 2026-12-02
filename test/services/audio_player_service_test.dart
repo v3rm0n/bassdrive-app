@@ -53,6 +53,59 @@ void main() {
   });
   tearDown(() => service.dispose());
 
+  test('loads saved volume at startup and when switching sources', () async {
+    await StorageService().setPlaybackVolume(0.4);
+    service.dispose();
+    createPlayer();
+    expect(service.volume, 0.4);
+    expect(backend.volume, 0.4);
+    expect(service.isMuted, isFalse);
+
+    await service.toggleMute();
+    await service.playLiveStream('https://example.com/live');
+    expect(backend.volume, 0.0);
+    await service.toggleMute();
+    downloads.local.complete(null);
+    await service.playEpisode(episode);
+    expect(backend.volume, 0.4);
+  });
+
+  test('volume changes clamp and persist while mute remains temporary',
+      () async {
+    final storage = StorageService();
+    var notifications = 0;
+    service.addListener(() => notifications++);
+
+    await service.setVolume(-0.2);
+    expect(service.effectiveVolume, 0.0);
+    expect(storage.playbackVolume, 0.0);
+    await service.setVolume(1.5);
+    expect(service.effectiveVolume, 1.0);
+    expect(backend.volume, 1.0);
+
+    await service.adjustVolume(-0.1);
+    expect(storage.playbackVolume, closeTo(0.9, 0.001));
+    await service.toggleMute();
+    expect(service.isMuted, isTrue);
+    expect(service.effectiveVolume, 0.0);
+    expect(backend.volume, 0.0);
+    expect(storage.playbackVolume, closeTo(0.9, 0.001));
+    await service.adjustVolume(-0.1);
+    expect(service.isMuted, isTrue);
+    expect(backend.volume, 0.0);
+    expect(storage.playbackVolume, closeTo(0.8, 0.001));
+    await service.adjustVolume(0.1);
+    expect(service.isMuted, isFalse);
+    expect(backend.volume, closeTo(0.9, 0.001));
+
+    await service.toggleMute();
+    await service.setVolume(0.3);
+    expect(service.isMuted, isFalse);
+    expect(backend.volume, 0.3);
+    expect(storage.playbackVolume, 0.3);
+    expect(notifications, 8);
+  });
+
   group('Up Next and episode completion', () {
     final next = Episode(
       name: 'Next mix',
@@ -518,6 +571,28 @@ void main() {
 
   group('countdown sleep timer', () {
     setUp(() => service.playLiveStream('https://example.com/live'));
+
+    testWidgets('fade respects mute and restores the selected volume',
+        (tester) async {
+      await service.setVolume(0.6);
+      service.setSleepTimer(const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 1));
+      expect(backend.volume, closeTo(0.3, 0.001));
+
+      await service.toggleMute();
+      expect(backend.volume, 0.0);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(backend.volume, 0.0);
+      service.cancelSleepTimer();
+      expect(backend.volume, 0.0);
+      await service.toggleMute();
+      expect(backend.volume, 0.6);
+
+      service.setSleepTimer(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(backend.stopVolumes.last, 0.0);
+      expect(backend.volume, 0.6);
+    });
 
     testWidgets('fades, pauses on expiry and restores the base volume',
         (tester) async {

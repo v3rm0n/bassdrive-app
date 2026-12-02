@@ -8,12 +8,15 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'models/api_response.dart';
+import 'models/episode.dart';
 import 'models/listening_progress.dart';
+import 'models/show.dart';
 import 'services/api_service.dart';
 import 'services/audio_player_service.dart';
 import 'services/download_service.dart';
 import 'services/storage_service.dart';
 import 'ui/theme/app_theme_tokens.dart';
+import 'utils/platform_utils.dart';
 import 'utils/theme.dart';
 import 'utils/web_safe_area.dart';
 import 'widgets/adaptive_navigation.dart';
@@ -22,6 +25,7 @@ import 'widgets/mini_player.dart';
 import 'screens/archive_screen.dart';
 import 'screens/downloads_screen.dart';
 import 'screens/favourites_screen.dart';
+import 'screens/show_detail_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -139,6 +143,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     _loadData();
     _playerService.addListener(_onPlayerStateChanged);
+    FocusManager.instance.addEarlyKeyEventHandler(_handlePlaybackShortcut);
     unawaited(_restoreLastEpisode());
     _progressTimer =
         Timer.periodic(const Duration(seconds: 5), (_) => _saveProgress());
@@ -166,6 +171,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    FocusManager.instance.removeEarlyKeyEventHandler(_handlePlaybackShortcut);
     _progressTimer?.cancel();
     _nowPlayingTimer?.cancel();
     _playerService.removeListener(_onPlayerStateChanged);
@@ -330,6 +336,73 @@ class _HomeScreenState extends State<HomeScreen> {
     _selectTab(0);
   }
 
+  KeyEventResult _handlePlaybackShortcut(KeyEvent event) {
+    if ((!PlatformUtils.isDesktop && !PlatformUtils.isWeb) ||
+        (event is! KeyDownEvent && event is! KeyRepeatEvent)) {
+      return KeyEventResult.ignored;
+    }
+
+    final keyboard = HardwareKeyboard.instance;
+    final focusContext = FocusManager.instance.primaryFocus?.context;
+    if (keyboard.isControlPressed ||
+        keyboard.isMetaPressed ||
+        keyboard.isAltPressed ||
+        focusContext?.widget is EditableText ||
+        focusContext?.findAncestorWidgetOfExactType<EditableText>() != null) {
+      return KeyEventResult.ignored;
+    }
+
+    final player = _playerService;
+    final liveUrl = _apiResponse?.live;
+    final canSkip = player.currentEpisode != null &&
+        !player.isLive &&
+        (player.isPlaying || player.state == PlayerState.paused);
+
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.space:
+        if (event is KeyRepeatEvent) return KeyEventResult.handled;
+        if (player.isLive || player.currentEpisode != null) {
+          unawaited(player.togglePlayPause());
+        } else if (liveUrl != null) {
+          unawaited(player.playLiveStream(liveUrl));
+        } else {
+          return KeyEventResult.ignored;
+        }
+      case LogicalKeyboardKey.arrowLeft when canSkip:
+        unawaited(player.skipBackward(const Duration(seconds: 10)));
+      case LogicalKeyboardKey.arrowRight when canSkip:
+        unawaited(player.skipForward(const Duration(seconds: 30)));
+      case LogicalKeyboardKey.arrowUp:
+        unawaited(player.adjustVolume(0.1));
+      case LogicalKeyboardKey.arrowDown:
+        unawaited(player.adjustVolume(-0.1));
+      case LogicalKeyboardKey.keyM:
+        if (event is KeyDownEvent) unawaited(player.toggleMute());
+      case LogicalKeyboardKey.keyL when liveUrl != null:
+        if (event is KeyDownEvent) unawaited(player.playLiveStream(liveUrl));
+      default:
+        return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  void _openEpisodeShow(Episode episode) {
+    final shows = _apiResponse?.archive.values.expand((day) => day.shows);
+    final show =
+        shows?.where((show) => show.name == episode.show).firstOrNull ??
+            Show(name: episode.show, episodes: [episode]);
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => ShowDetailScreen(
+          show: show,
+          playerService: _playerService,
+          storageService: _storageService,
+          onPlayEpisode: _navigateToPlayer,
+        ),
+      ),
+    );
+  }
+
   Widget _buildTabSlot({
     required int tabIndex,
     required Widget Function() builder,
@@ -422,6 +495,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   playerService: _playerService,
                   liveStreamUrl: data?.live,
                   storageService: _storageService,
+                  onOpenShow: _openEpisodeShow,
                 ),
         ),
         _buildTabSlot(

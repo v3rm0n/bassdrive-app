@@ -11,6 +11,7 @@ class TrackMetaBlock extends StatelessWidget {
     required this.scale,
     this.detail,
     this.align = TextAlign.center,
+    this.onSubtitleTap,
   });
 
   final String title;
@@ -18,6 +19,7 @@ class TrackMetaBlock extends StatelessWidget {
   final String? detail;
   final PlayerLayoutScale scale;
   final TextAlign align;
+  final VoidCallback? onSubtitleTap;
 
   @override
   Widget build(BuildContext context) {
@@ -25,6 +27,16 @@ class TrackMetaBlock extends StatelessWidget {
     final crossAxis = align == TextAlign.center
         ? CrossAxisAlignment.center
         : CrossAxisAlignment.start;
+    final subtitleText = Text(
+      subtitle,
+      style: theme.textTheme.titleLarge?.copyWith(
+        color: AppColors.signal,
+        fontWeight: FontWeight.w600,
+      ),
+      textAlign: align,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    );
 
     return Column(
       crossAxisAlignment: crossAxis,
@@ -41,16 +53,37 @@ class TrackMetaBlock extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
         ),
         SizedBox(height: scale.metaSpacing),
-        Text(
-          subtitle,
-          style: theme.textTheme.titleLarge?.copyWith(
-            color: AppColors.signal,
-            fontWeight: FontWeight.w600,
+        if (onSubtitleTap == null)
+          subtitleText
+        else
+          Tooltip(
+            message: 'Open show archive',
+            child: Semantics(
+              button: true,
+              child: InkWell(
+                onTap: onSubtitleTap,
+                borderRadius: BorderRadius.circular(AppRadii.sm),
+                hoverColor: AppColors.signalSurface,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.xs,
+                    vertical: 4,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(child: subtitleText),
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        color: AppColors.signal,
+                        size: 18,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ),
-          textAlign: align,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
         if (detail != null) ...[
           const SizedBox(height: AppSpacing.xs),
           Container(

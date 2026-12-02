@@ -6,6 +6,7 @@ import '../services/download_service.dart';
 import '../services/audio_player_service.dart';
 import '../services/storage_service.dart';
 import '../ui/theme/app_theme_tokens.dart';
+import '../utils/copy_link.dart';
 
 // Re-export DownloadType for convenience
 export '../services/download_service.dart' show DownloadType;
@@ -143,7 +144,16 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
         type: DownloadType.manual);
   }
 
-  void _queueEpisode(String action) {
+  void _handleMenuAction(String action) {
+    if (action == 'copy') {
+      copyLink(
+        context,
+        AudioPlayerService.normalizeStreamUrl(widget.episode.encodedUrl),
+        successMessage: 'Episode link copied',
+      );
+      return;
+    }
+
     final playNext = action == 'next';
     if (playNext) {
       widget.playerService.playNext(widget.episode);
@@ -401,10 +411,22 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
                         icon: const Icon(Icons.more_vert, size: 20),
                         iconColor: AppColors.textMuted,
                         padding: EdgeInsets.zero,
-                        onSelected: _queueEpisode,
+                        onSelected: _handleMenuAction,
                         itemBuilder: (context) => const [
-                          PopupMenuItem(value: 'next', child: Text('Play next')),
-                          PopupMenuItem(value: 'add', child: Text('Add to queue')),
+                          PopupMenuItem(
+                              value: 'next', child: Text('Play next')),
+                          PopupMenuItem(
+                              value: 'add', child: Text('Add to queue')),
+                          PopupMenuItem(
+                            value: 'copy',
+                            child: Row(
+                              children: [
+                                Icon(Icons.link_rounded, size: 20),
+                                SizedBox(width: AppSpacing.sm),
+                                Text('Copy link'),
+                              ],
+                            ),
+                          ),
                         ],
                       ),
                     ],

@@ -6,7 +6,10 @@ import '../services/audio_player_service.dart';
 import '../services/download_service.dart';
 import '../services/storage_service.dart';
 import '../ui/player/player_primitives.dart';
+import '../ui/player/volume_control.dart';
 import '../ui/theme/app_theme_tokens.dart';
+import '../utils/copy_link.dart';
+import '../utils/platform_utils.dart';
 import 'settings_sheet.dart';
 
 class FullPlayer extends StatefulWidget {
@@ -15,6 +18,7 @@ class FullPlayer extends StatefulWidget {
   final DownloadService? downloadService;
   final String? liveStreamUrl;
   final String? nowPlaying;
+  final void Function(Episode episode)? onOpenShow;
 
   const FullPlayer({
     super.key,
@@ -23,6 +27,7 @@ class FullPlayer extends StatefulWidget {
     required this.liveStreamUrl,
     this.downloadService,
     this.nowPlaying,
+    this.onOpenShow,
   });
 
   @override
@@ -442,6 +447,10 @@ class _FullPlayerState extends State<FullPlayer> {
     final showLiveBadge = viewState.isLive || (isReadyState && liveAvailable);
     final currentEpisode = widget.playerService.currentEpisode;
     final isArchive = currentEpisode != null && !viewState.isLive;
+    final link = isArchive
+        ? AudioPlayerService.normalizeStreamUrl(currentEpisode.encodedUrl)
+        : liveStreamUrl;
+    final onOpenShow = widget.onOpenShow;
     _shownDownload = null;
 
     final modeKicker = switch ((
@@ -573,6 +582,18 @@ class _FullPlayerState extends State<FullPlayer> {
                           if (DownloadService.isSupported)
                             _buildDownloadButton(currentEpisode),
                         ],
+                        if (link != null)
+                          IconButton(
+                            icon: const Icon(Icons.share_outlined),
+                            tooltip: 'Copy link',
+                            onPressed: () => copyLink(
+                              context,
+                              link,
+                              successMessage: isArchive
+                                  ? 'Episode link copied'
+                                  : 'Link copied',
+                            ),
+                          ),
                         IconButton(
                           icon: const Icon(Icons.bar_chart),
                           onPressed: _showStats,
@@ -641,6 +662,9 @@ class _FullPlayerState extends State<FullPlayer> {
                                       : viewState.subtitle,
                                   detail: viewState.detail,
                                   scale: scale,
+                                  onSubtitleTap: isArchive && onOpenShow != null
+                                      ? () => onOpenShow(currentEpisode)
+                                      : null,
                                 ),
                                 SizedBox(height: scale.sectionSpacing),
                                 TimelineProgressRow(
@@ -668,6 +692,14 @@ class _FullPlayerState extends State<FullPlayer> {
                                           const Duration(seconds: 30))
                                       : null,
                                 ),
+                                if (PlatformUtils.isDesktop ||
+                                    PlatformUtils.isWeb)
+                                  SizedBox(
+                                    width: 240,
+                                    child: VolumeControl(
+                                      playerService: widget.playerService,
+                                    ),
+                                  ),
                               ],
                             ),
                           ),

@@ -6,6 +6,7 @@ import 'package:bassdrive_radio/models/episode.dart';
 import 'package:bassdrive_radio/models/archive_day.dart';
 import 'package:bassdrive_radio/models/listening_progress.dart';
 import 'package:bassdrive_radio/models/show.dart';
+import 'package:bassdrive_radio/screens/show_detail_screen.dart';
 import 'package:bassdrive_radio/widgets/full_player.dart';
 import 'package:bassdrive_radio/services/api_service.dart';
 import 'package:bassdrive_radio/services/audio_player_service.dart';
@@ -19,6 +20,7 @@ import 'package:bassdrive_radio/widgets/episode_list_item.dart';
 import 'package:bassdrive_radio/widgets/mini_player.dart';
 import 'package:bassdrive_radio/widgets/show_list_item.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart' as audio;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -30,6 +32,121 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await StorageService().initialize();
   });
+
+  testWidgets('desktop playback keys work outside search and modifier chords',
+      (tester) async {
+    PlatformUtils.debugIsDesktopOverride = true;
+    addTearDown(() => PlatformUtils.debugIsDesktopOverride = null);
+    final archive = _archiveResponse({'Monday': 'Saved show'});
+    final episode = archive.archive['Monday']!.shows.single.episodes.single;
+    final player = _FakeAudioPlayerService();
+    await tester.pumpWidget(_archiveTestApp(
+      _RefreshApiService(archive, archive),
+      player: player,
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    expect(player.liveStarts, [archive.live]);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    expect(player.playPauseCalls, 1);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    expect(player.skips, isEmpty);
+
+    player.playbackState = PlayerState.paused;
+    await player.playEpisode(episode);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    expect(player.skips, [
+      const Duration(seconds: -10),
+      const Duration(seconds: 30),
+    ]);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    expect(player.volume, closeTo(0.9, 0.001));
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+    expect(player.isMuted, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    expect(player.volume, 1.0);
+    expect(player.isMuted, isFalse);
+
+    for (final modifier in [
+      LogicalKeyboardKey.controlLeft,
+      LogicalKeyboardKey.metaLeft,
+      LogicalKeyboardKey.altLeft,
+    ]) {
+      await tester.sendKeyDownEvent(modifier);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+      await tester.sendKeyUpEvent(modifier);
+      expect(player.isMuted, isFalse);
+    }
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
+    expect(player.liveStarts, [archive.live, archive.live]);
+    await player.playEpisode(episode);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Saved mix');
+    for (final shortcut in [
+      LogicalKeyboardKey.space,
+      LogicalKeyboardKey.arrowLeft,
+      LogicalKeyboardKey.arrowRight,
+      LogicalKeyboardKey.arrowDown,
+      LogicalKeyboardKey.arrowUp,
+      LogicalKeyboardKey.keyM,
+      LogicalKeyboardKey.keyL,
+    ]) {
+      await tester.sendKeyEvent(shortcut);
+    }
+    expect(player.playPauseCalls, 1);
+    expect(player.skips, hasLength(2));
+    expect(player.volume, 1.0);
+    expect(player.isMuted, isFalse);
+    expect(player.liveStarts, hasLength(2));
+    expect(
+        tester.widget<EditableText>(find.byType(EditableText)).controller.text,
+        'Saved mix');
+  });
+
+  for (final archived in [true, false]) {
+    testWidgets(
+        'player subtitle opens the ${archived ? 'matched' : 'fallback'} show',
+        (tester) async {
+      final archive = _archiveResponse({'Monday': 'Saved show'});
+      final show = archive.archive['Monday']!.shows.single;
+      final episode = archived
+          ? show.episodes.single
+          : _archiveEpisode('Older mix', 'Older show', 'older');
+      final expectedEpisodes = archived ? show.episodes : [episode];
+      final player = _FakeAudioPlayerService();
+      await player.playEpisode(episode);
+      await tester.pumpWidget(_archiveTestApp(
+        _RefreshApiService(archive, archive),
+        player: player,
+      ));
+      await tester.pumpAndSettle();
+
+      final subtitle = find.byTooltip('Open show archive');
+      await tester.ensureVisible(subtitle);
+      await tester.tap(subtitle);
+      await tester.pumpAndSettle();
+      final detail =
+          tester.widget<ShowDetailScreen>(find.byType(ShowDetailScreen));
+      expect(detail.show.name, episode.show);
+      expect(detail.show.episodes, expectedEpisodes);
+
+      if (archived) {
+        PlatformUtils.debugIsDesktopOverride = true;
+        addTearDown(() => PlatformUtils.debugIsDesktopOverride = null);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+        expect(player.isMuted, isTrue);
+        await tester.enterText(find.byType(TextField), 'Saved');
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+        expect(player.isMuted, isTrue);
+      }
+    });
+  }
 
   for (final completed in [false, true]) {
     testWidgets(
@@ -955,6 +1072,8 @@ class _IdleAudioBackend extends Fake implements audio.AudioPlayer {
   @override
   Stream<audio.PlayerException> get errorStream => const Stream.empty();
   @override
+  Future<void> setVolume(double volume) async {}
+  @override
   Future<void> dispose() async {}
 }
 
@@ -1038,6 +1157,10 @@ class _FailingApiService extends ApiService {
 class _FakeAudioPlayerService extends ChangeNotifier with FakePlayerQueue {
   String? _icyTitle;
   String? _fallbackTitle;
+  final liveStarts = <String>[];
+  final skips = <Duration>[];
+  int playPauseCalls = 0;
+  PlayerState playbackState = PlayerState.idle;
 
   @override
   String? get liveNowPlaying => (isLive ? _icyTitle : null) ?? _fallbackTitle;
@@ -1055,7 +1178,10 @@ class _FakeAudioPlayerService extends ChangeNotifier with FakePlayerQueue {
 
   @override
   PlayerState get state =>
-      isReconnecting ? PlayerState.buffering : PlayerState.idle;
+      isReconnecting ? PlayerState.buffering : playbackState;
+
+  @override
+  bool get isEpisodeRestored => false;
 
   @override
   bool get hasSleepTimer => false;
@@ -1127,6 +1253,7 @@ class _FakeAudioPlayerService extends ChangeNotifier with FakePlayerQueue {
 
   @override
   Future<void> playLiveStream(String url) async {
+    liveStarts.add(url);
     isLive = true;
     currentEpisode = null;
     notifyListeners();
@@ -1136,16 +1263,18 @@ class _FakeAudioPlayerService extends ChangeNotifier with FakePlayerQueue {
   Future<void> seek(Duration position) async {}
 
   @override
-  Future<void> skipBackward(Duration duration) async {}
+  Future<void> skipBackward(Duration duration) async => skips.add(-duration);
 
   @override
-  Future<void> skipForward(Duration duration) async {}
+  Future<void> skipForward(Duration duration) async => skips.add(duration);
 
   @override
   Future<void> stop() async {}
 
   @override
-  Future<void> togglePlayPause() async {}
+  Future<void> togglePlayPause() async {
+    playPauseCalls++;
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

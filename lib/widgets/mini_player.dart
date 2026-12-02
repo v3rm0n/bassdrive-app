@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../services/audio_player_service.dart';
 import '../ui/player/speaker_cone.dart';
+import '../ui/player/volume_control.dart';
 import '../ui/theme/app_theme_tokens.dart';
+import '../utils/platform_utils.dart';
 
 /// Compact broadcast transport dock shown above bottom navigation (mobile)
 /// or at the bottom of the content console (desktop) while browsing lists.
@@ -157,6 +159,12 @@ class MiniPlayer extends StatelessWidget {
                               color: AppColors.signal,
                               size: 22,
                             ),
+                          ),
+                        if ((PlatformUtils.isDesktop || PlatformUtils.isWeb) &&
+                            MediaQuery.sizeOf(context).width >= 720)
+                          SizedBox(
+                            width: 148,
+                            child: VolumeControl(playerService: playerService),
                           ),
                       ],
                     ),

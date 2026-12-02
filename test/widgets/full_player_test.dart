@@ -4,11 +4,16 @@ import 'package:bassdrive_radio/screens/listening_stats_screen.dart';
 import 'package:bassdrive_radio/services/audio_player_service.dart';
 import 'package:bassdrive_radio/services/download_service.dart';
 import 'package:bassdrive_radio/services/storage_service.dart';
+import 'package:bassdrive_radio/ui/player/timeline_progress_row.dart';
+import 'package:bassdrive_radio/ui/player/volume_control.dart';
 import 'package:bassdrive_radio/ui/theme/app_theme_tokens.dart';
+import 'package:bassdrive_radio/utils/platform_utils.dart';
 import 'package:bassdrive_radio/utils/theme.dart';
 import 'package:bassdrive_radio/widgets/episode_list_item.dart';
 import 'package:bassdrive_radio/widgets/full_player.dart';
+import 'package:bassdrive_radio/widgets/mini_player.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -19,6 +24,120 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await StorageService().initialize();
   });
+
+  for (final mini in [false, true]) {
+    testWidgets('${mini ? 'MiniPlayer' : 'FullPlayer'} desktop volume controls',
+        (tester) async {
+      PlatformUtils.debugIsDesktopOverride = true;
+      addTearDown(() => PlatformUtils.debugIsDesktopOverride = null);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(900, 760);
+      addTearDown(tester.view.reset);
+      final player = _FakeAudioPlayerService(currentEpisode: _archiveEpisode);
+      var opens = 0;
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: mini
+            ? Scaffold(
+                body: MiniPlayer(
+                playerService: player,
+                onTap: () => opens++,
+              ))
+            : FullPlayer(
+                playerService: player,
+                storageService: StorageService(),
+                liveStreamUrl: 'https://example.com/live',
+              ),
+      ));
+      await tester.pumpAndSettle();
+
+      final controls = find.byType(VolumeControl);
+      final slider =
+          find.descendant(of: controls, matching: find.byType(Slider));
+      await tester.ensureVisible(slider);
+      await tester.tap(slider);
+      await tester.pump();
+      expect(player.volume, closeTo(0.5, 0.02));
+      expect(opens, 0);
+
+      await tester.tap(find.byTooltip('Mute'));
+      await tester.pump();
+      expect(player.isMuted, isTrue);
+      expect(tester.widget<Slider>(slider).value, 0.0);
+      await tester.tap(find.byTooltip('Unmute'));
+      await tester.pump();
+      expect(player.isMuted, isFalse);
+      expect(tester.widget<Slider>(slider).value, player.volume);
+      expect(opens, 0);
+
+      if (mini) {
+        tester.view.physicalSize = const Size(719, 760);
+        await tester.pump();
+        expect(controls, findsNothing);
+        tester.view.physicalSize = const Size(720, 760);
+        await tester.pump();
+        expect(controls, findsOneWidget);
+      }
+
+      PlatformUtils.debugIsDesktopOverride = false;
+      tester.view.physicalSize = const Size(890, 760);
+      await tester.pump();
+      expect(controls, findsNothing);
+    });
+  }
+
+  for (final target in ['archive player', 'live player', 'episode menu']) {
+    testWidgets('copies the playback link from the $target', (tester) async {
+      const liveUrl = 'https://example.com/live';
+      const archivePath = 'archives.bassdrivearchive.com/Show/Mix%20One.mp3';
+      final episode = Episode(
+        name: 'Mix One',
+        show: 'Show',
+        url: 'http://archives.bassdrivearchive.com/Show/Mix One.mp3',
+        encodedUrl: 'http://$archivePath',
+      );
+      final live = target == 'live player';
+      final player = _FakeAudioPlayerService(
+        isLive: live,
+        currentEpisode: live ? null : episode,
+      );
+      final clipboard = <String>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          clipboard.add((call.arguments as Map)['text'] as String);
+        }
+        return null;
+      });
+      addTearDown(() =>
+          messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+
+      if (target == 'episode menu') {
+        await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: EpisodeListItem(
+              episode: episode,
+              playerService: player,
+              storageService: StorageService(),
+            ),
+          ),
+        ));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('More options'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Copy link'));
+      } else {
+        await _pumpDownloadPlayer(tester, player, _FakeDownloadService());
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Copy link'));
+      }
+
+      await tester.pumpAndSettle();
+      expect(clipboard, [live ? liveUrl : 'https://$archivePath']);
+      expect(find.text(live ? 'Link copied' : 'Episode link copied'),
+          findsOneWidget);
+    });
+  }
 
   testWidgets('episode menus feed the Up Next sheet and its queue controls',
       (tester) async {
@@ -438,7 +557,13 @@ void main() {
       ),
     );
 
-    expect(find.byType(Slider), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(TimelineProgressRow),
+        matching: find.byType(Slider),
+      ),
+      findsOneWidget,
+    );
     expect(find.byIcon(Icons.replay_10), findsOneWidget);
     expect(find.byIcon(Icons.forward_30), findsOneWidget);
   });

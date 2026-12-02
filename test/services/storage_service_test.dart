@@ -10,6 +10,34 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final storage = StorageService();
 
+  test('playback volume defaults, clamps, persists and resets', () async {
+    SharedPreferences.setMockInitialValues({});
+    await storage.initialize();
+    expect(storage.playbackVolume, 1.0);
+
+    await storage.setPlaybackVolume(-0.2);
+    expect(storage.playbackVolume, 0.0);
+    await storage.setPlaybackVolume(1.2);
+    expect(storage.playbackVolume, 1.0);
+
+    await Future.wait([
+      storage.setPlaybackVolume(0.7),
+      storage.setPlaybackVolume(0.35),
+    ]);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    expect(prefs.getDouble('playback_volume'), 0.35);
+    await storage.initialize();
+    expect(storage.playbackVolume, 0.35);
+
+    await storage.clearAllAppState();
+    expect(prefs.containsKey('playback_volume'), isFalse);
+    expect(storage.playbackVolume, 1.0);
+    SharedPreferences.setMockInitialValues({'playback_volume': -0.5});
+    await storage.initialize();
+    expect(storage.playbackVolume, 0.0);
+  });
+
   test('end-of-episode behavior persists, notifies and resets to Stop',
       () async {
     SharedPreferences.setMockInitialValues({
