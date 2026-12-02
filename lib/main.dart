@@ -1,10 +1,11 @@
 import 'dart:async';
 
+import 'package:audio_service/audio_service.dart'
+    show AudioService, AudioServiceConfig;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:just_audio_background/just_audio_background.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'models/api_response.dart';
 import 'models/listening_progress.dart';
@@ -45,22 +46,27 @@ void main() async {
     );
   }
 
-  await JustAudioBackground.init(
-    androidNotificationChannelId: 'io.maido.bassdrive.channel.audio',
-    androidNotificationChannelName: 'Bassdrive Radio',
-    androidNotificationOngoing: true,
-  );
-
   await StorageService().initialize();
   if (DownloadService.isSupported) {
     await DownloadService().initialize();
   }
 
-  runApp(const BassdriveApp());
+  final playerService = AudioPlayerService();
+  await AudioService.init(
+    builder: () => playerService.mediaHandler,
+    config: const AudioServiceConfig(
+      androidNotificationChannelId: 'io.maido.bassdrive.channel.audio',
+      androidNotificationChannelName: 'Bassdrive Radio',
+      androidNotificationOngoing: true,
+    ),
+  );
+  runApp(BassdriveApp(playerService: playerService));
 }
 
 class BassdriveApp extends StatelessWidget {
-  const BassdriveApp({super.key});
+  const BassdriveApp({super.key, this.playerService});
+
+  final AudioPlayerService? playerService;
 
   @override
   Widget build(BuildContext context) {
@@ -73,7 +79,7 @@ class BassdriveApp extends StatelessWidget {
       builder: (context, child) => WebSafeAreaMediaQuery(
         child: child ?? const SizedBox.shrink(),
       ),
-      home: const HomeScreen(),
+      home: HomeScreen(playerService: playerService),
     );
   }
 }
@@ -106,7 +112,6 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _isLoading = true;
   int _archiveRequestId = 0;
   int _lastAppliedArchiveRequestId = 0;
-  String? _nowPlaying;
   Timer? _nowPlayingTimer;
   bool _fetchingNowPlaying = false;
 
@@ -115,6 +120,7 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _lastPlayerEpisodeId;
   late PlayerState _lastPlayerState;
   String? _lastPlayerError;
+  String? _lastLiveNowPlaying;
 
   @override
   void initState() {
@@ -129,6 +135,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _lastPlayerEpisodeId = _playerService.currentEpisode?.id;
     _lastPlayerState = _playerService.state;
     _lastPlayerError = _playerService.error;
+    _lastLiveNowPlaying = _playerService.liveNowPlaying;
 
     _loadData();
     _playerService.addListener(_onPlayerStateChanged);
@@ -181,13 +188,15 @@ class _HomeScreenState extends State<HomeScreen> {
     final episodeId = player.currentEpisode?.id;
     final playerState = player.state;
     final error = player.error;
+    final liveNowPlaying = player.liveNowPlaying;
 
     // Ignore frequent audio position/duration ticks that do not affect shell chrome.
     if (isPlaying == _lastIsPlaying &&
         isLive == _lastIsLive &&
         episodeId == _lastPlayerEpisodeId &&
         playerState == _lastPlayerState &&
-        error == _lastPlayerError) {
+        error == _lastPlayerError &&
+        liveNowPlaying == _lastLiveNowPlaying) {
       return;
     }
 
@@ -196,6 +205,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _lastPlayerEpisodeId = episodeId;
     _lastPlayerState = playerState;
     _lastPlayerError = error;
+    _lastLiveNowPlaying = liveNowPlaying;
     setState(() {});
   }
 
@@ -300,9 +310,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _fetchingNowPlaying = true;
     try {
       final title = await _apiService.fetchNowPlaying();
-      if (mounted && title != _nowPlaying) {
-        setState(() => _nowPlaying = title);
-      }
+      if (mounted) _playerService.updateLiveMetadata(title);
     } finally {
       _fetchingNowPlaying = false;
     }
@@ -411,7 +419,6 @@ class _HomeScreenState extends State<HomeScreen> {
               : FullPlayer(
                   playerService: _playerService,
                   liveStreamUrl: data?.live,
-                  nowPlaying: _nowPlaying,
                   storageService: _storageService,
                 ),
         ),
@@ -489,7 +496,6 @@ class _HomeScreenState extends State<HomeScreen> {
       bottomDock: showMiniPlayer
           ? MiniPlayer(
               playerService: _playerService,
-              nowPlaying: _nowPlaying,
               onTap: _navigateToPlayer,
             )
           : null,

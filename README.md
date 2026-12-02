@@ -105,7 +105,7 @@ flutter build linux --release
 The app is built using:
 
 - **Flutter**: Cross-platform UI framework (Material 3 dark theme with custom broadcast theme extensions)
-- **just_audio** & **just_audio_background**: Audio streaming, offline file playback, and media notification controls
+- **just_audio** and **audio_service** provide audio streaming, offline file playback, and media notification controls.
 - **audio_service**: Background audio handling
 - **dio**: HTTP client for archive API requests, live metadata polling, and episode downloads
 - **shared_preferences**: Local persistence for listening progress, favourites, downloads index, and telemetry

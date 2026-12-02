@@ -38,13 +38,14 @@ class PlayerViewState {
   }) {
     final episode = service.currentEpisode;
     final hasContent = service.isLive || episode != null;
+    final liveTitle = service.liveNowPlaying ?? nowPlaying;
 
     final String title;
     final String subtitle;
     String? detail;
     if (service.isLive) {
       title = 'Bassdrive live';
-      subtitle = nowPlaying ?? 'Worldwide drum & bass, around the clock';
+      subtitle = liveTitle ?? 'Worldwide drum & bass, around the clock';
     } else if (episode != null) {
       title = episode.title;
       subtitle = episode.show;
@@ -52,7 +53,7 @@ class PlayerViewState {
     } else {
       title = 'Bassdrive';
       subtitle = 'Press play to tune in to the live stream';
-      detail = nowPlaying;
+      detail = liveTitle;
     }
 
     return PlayerViewState(

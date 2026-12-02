@@ -82,6 +82,16 @@ class _Player extends ChangeNotifier implements AudioPlayerService {
   _Player({this.isLive = false, this.isPlaying = false, this.currentEpisode});
 
   @override
+  String? liveNowPlaying;
+
+  @override
+  void updateLiveMetadata(String? title) {
+    if (liveNowPlaying == title) return;
+    liveNowPlaying = title;
+    notifyListeners();
+  }
+
+  @override
   final bool isLive;
   @override
   final bool isPlaying;

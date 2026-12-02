@@ -578,6 +578,15 @@ class _FakeAudioPlayerService extends ChangeNotifier
   final Duration _duration;
   String? _error;
 
+  @override
+  String? liveNowPlaying;
+
+  @override
+  void updateLiveMetadata(String? title) {
+    liveNowPlaying = title;
+    notifyListeners();
+  }
+
   int playLiveCalls = 0;
   int togglePlayPauseCalls = 0;
   String? lastLiveUrl;

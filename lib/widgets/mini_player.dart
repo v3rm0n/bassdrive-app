@@ -34,18 +34,19 @@ class MiniPlayer extends StatelessWidget {
         final isLoading = playerService.isLoading;
         final accent = isLive ? AppColors.onAir : AppColors.signal;
 
-        final double progress = (!isLive &&
-                playerService.duration.inMilliseconds > 0)
-            ? (playerService.position.inMilliseconds /
-                    playerService.duration.inMilliseconds)
-                .clamp(0.0, 1.0)
-            : 0.0;
+        final double progress =
+            (!isLive && playerService.duration.inMilliseconds > 0)
+                ? (playerService.position.inMilliseconds /
+                        playerService.duration.inMilliseconds)
+                    .clamp(0.0, 1.0)
+                : 0.0;
 
         final String kickerText = isLive
             ? (isPlaying ? 'LIVE ON AIR' : 'LIVE PAUSED')
             : 'ARCHIVE DECK';
+        final liveTitle = playerService.liveNowPlaying ?? nowPlaying;
         final String headline = isLive
-            ? 'Bassdrive 24/7 Stream / ${nowPlaying ?? "Worldwide Drum & Bass"}'
+            ? 'Bassdrive 24/7 Stream / ${liveTitle ?? "Worldwide Drum & Bass"}'
             : '${episode!.title} / ${episode.dateLabel ?? episode.show}';
 
         return Material(

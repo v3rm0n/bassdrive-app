@@ -1,8 +1,8 @@
 import 'dart:async';
+import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:just_audio/just_audio.dart';
-import 'package:just_audio_background/just_audio_background.dart';
+import 'package:just_audio/just_audio.dart' hide PlayerState;
 import '../models/episode.dart';
 import '../services/storage_service.dart';
 import '../services/download_service.dart';
@@ -12,6 +12,7 @@ enum PlayerState { idle, loading, playing, paused, buffering, error }
 
 class AudioPlayerService extends ChangeNotifier {
   final AudioPlayer _player;
+  late final _PlayerMediaHandler _mediaHandler = _PlayerMediaHandler(this);
   final StorageService _storageService = StorageService();
   final DownloadService _downloadService;
   final DateTime Function() _now;
@@ -26,6 +27,8 @@ class AudioPlayerService extends ChangeNotifier {
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
   bool _isLive = false;
+  String? _icyNowPlaying;
+  String? _fallbackNowPlaying;
   bool _isEpisodeRestored = false;
   String? _error;
   final double _volume = 1.0;
@@ -89,6 +92,14 @@ class AudioPlayerService extends ChangeNotifier {
   }
 
   void _initializePlayer() {
+    _subscriptions
+        .add(_player.playerEventStream.listen(_mediaHandler.updatePlayback));
+    _subscriptions.add(_player.icyMetadataStream.listen((metadata) {
+      if (!_isLive || _changingSource) return;
+      final previousTitle = liveNowPlaying;
+      _icyNowPlaying = _normalizeTitle(metadata?.info?.title);
+      _onLiveTitleChanged(previousTitle);
+    }));
     _subscriptions.add(_player.positionStream.listen((position) {
       if (_changingSource || _isEpisodeRestored) return;
       _position = position;
@@ -97,6 +108,7 @@ class AudioPlayerService extends ChangeNotifier {
     _subscriptions.add(_player.durationStream.listen((duration) {
       if (_changingSource || _isEpisodeRestored) return;
       _duration = duration ?? Duration.zero;
+      if (_currentEpisode != null) _mediaHandler.updateDuration(duration);
       notifyListeners();
     }));
     _subscriptions.add(_player.playerStateStream.listen((state) {
@@ -129,6 +141,7 @@ class AudioPlayerService extends ChangeNotifier {
       }
       _currentEpisode = null;
       _isLive = false;
+      _icyNowPlaying = null;
       if (pauseOnCompletion) unawaited(_pauseForSleepTimer());
     }
     if (isPlaying) {
@@ -187,6 +200,40 @@ class AudioPlayerService extends ChangeNotifier {
   PlayerState get state => _state;
   Episode? get currentEpisode => _currentEpisode;
   bool get isLive => _isLive;
+  AudioHandler get mediaHandler => _mediaHandler;
+
+  String? get liveNowPlaying =>
+      _isLive ? (_icyNowPlaying ?? _fallbackNowPlaying) : _fallbackNowPlaying;
+
+  void updateLiveMetadata(String? title) {
+    final previousTitle = liveNowPlaying;
+    _fallbackNowPlaying = _normalizeTitle(title);
+    _onLiveTitleChanged(previousTitle);
+  }
+
+  static String? _normalizeTitle(String? title) {
+    final normalized = title?.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return normalized == null || normalized.isEmpty ? null : normalized;
+  }
+
+  void _onLiveTitleChanged(String? previousTitle) {
+    if (liveNowPlaying == previousTitle) return;
+    if (_isLive && !_changingSource && !hasError) {
+      _mediaHandler.publish(_liveMediaItem());
+    }
+    notifyListeners();
+  }
+
+  MediaItem _liveMediaItem() {
+    final title = liveNowPlaying;
+    return MediaItem(
+      id: 'live_stream',
+      title: title ?? 'Bassdrive Live',
+      artist: title == null ? '24/7 Drum & Bass Radio' : 'Bassdrive Live',
+      album: title == null ? null : '24/7 Drum & Bass Radio',
+      artUri: _artworkUri,
+    );
+  }
 
   /// Whether the episode is displayed from saved metadata before audio loads.
   bool get isEpisodeRestored => _isEpisodeRestored;
@@ -330,6 +377,7 @@ class AudioPlayerService extends ChangeNotifier {
     if (episode?.id != _currentEpisode?.id) _sleepTimerEndOfEpisode = false;
     _currentEpisode = episode;
     _isLive = episode == null;
+    _icyNowPlaying = null;
     _error = null;
     _position = Duration.zero;
     _duration = Duration.zero;
@@ -354,20 +402,39 @@ class AudioPlayerService extends ChangeNotifier {
       if (request != _request) return;
       await _prepareArtwork();
       if (request != _request) return;
+      final initialLiveTitle = liveNowPlaying;
+      final previousIcy = episode == null ? _player.icyMetadata : null;
+      final item = episode == null
+          ? _liveMediaItem()
+          : MediaItem(
+              id: episode.id,
+              title: episode.displayName,
+              artist: episode.show,
+              artUri: _artworkUri,
+            );
       final source = AudioSource.uri(
           localPath == null
               ? Uri.parse(normalizeStreamUrl(url))
               : Uri.file(localPath),
-          tag: MediaItem(
-            id: episode?.id ?? 'live_stream',
-            title: episode?.displayName ?? 'Bassdrive Live',
-            artist: episode?.show ?? '24/7 Drum & Bass Radio',
-            artUri: _artworkUri,
-          ));
+          tag: item);
+      _mediaHandler.publish(item);
       await _player.setAudioSource(source, initialPosition: startPosition);
       if (request != _request) return;
       _position = _player.position;
       _duration = _player.duration ?? Duration.zero;
+      if (_isLive) {
+        // Native players may retain the prior source's ICY metadata until
+        // the new stream delivers an update.
+        final currentIcy = _player.icyMetadata;
+        if (currentIcy != previousIcy) {
+          _icyNowPlaying = _normalizeTitle(currentIcy?.info?.title);
+        }
+        if (liveNowPlaying != initialLiveTitle) {
+          _mediaHandler.publish(_liveMediaItem());
+        }
+      } else {
+        _mediaHandler.updateDuration(_player.duration);
+      }
       _changingSource = false;
       if (_playOnSourceLoad) unawaited(_play(request));
       _updatePlayerState(_player.processingState, _player.playing);
@@ -460,7 +527,9 @@ class AudioPlayerService extends ChangeNotifier {
     _error = null;
     _currentEpisode = null;
     _isLive = false;
+    _icyNowPlaying = null;
     _state = PlayerState.idle;
+    _mediaHandler.publish(null);
     _stopListeningTimeTracking();
     notifyListeners();
   }
@@ -487,4 +556,78 @@ class AudioPlayerService extends ChangeNotifier {
     _player.dispose();
     super.dispose();
   }
+}
+
+class _PlayerMediaHandler extends BaseAudioHandler with SeekHandler {
+  _PlayerMediaHandler(this._service);
+
+  final AudioPlayerService _service;
+
+  // audio_service forwards these updates to the OS independently of the source.
+  void publish(MediaItem? item) {
+    queue.add(item == null ? [] : [item]);
+    mediaItem.add(item);
+  }
+
+  void updateDuration(Duration? duration) {
+    final item = mediaItem.value;
+    if (item != null && duration != null && item.duration != duration) {
+      publish(item.copyWith(duration: duration));
+    }
+  }
+
+  void updatePlayback(PlayerEvent playerEvent) {
+    final event = playerEvent.playbackEvent;
+    final processingState = event.errorCode != null
+        ? AudioProcessingState.error
+        : switch (event.processingState) {
+            ProcessingState.idle => AudioProcessingState.idle,
+            ProcessingState.loading => AudioProcessingState.loading,
+            ProcessingState.buffering => AudioProcessingState.buffering,
+            ProcessingState.ready => AudioProcessingState.ready,
+            ProcessingState.completed => AudioProcessingState.completed,
+          };
+    final playing = playerEvent.playing &&
+        processingState != AudioProcessingState.idle &&
+        processingState != AudioProcessingState.completed;
+    playbackState.add(PlaybackState(
+      processingState: processingState,
+      playing: playing,
+      controls: [
+        playing ? MediaControl.pause : MediaControl.play,
+        MediaControl.stop
+      ],
+      androidCompactActionIndices: const [0],
+      systemActions: {
+        if (!_service.isLive) ...{
+          MediaAction.seek,
+          MediaAction.seekForward,
+          MediaAction.seekBackward,
+        },
+      },
+      updatePosition: event.updatePosition,
+      updateTime: event.updateTime,
+      bufferedPosition: event.bufferedPosition,
+      queueIndex: event.currentIndex,
+      errorCode: event.errorCode,
+      errorMessage: event.errorMessage,
+    ));
+  }
+
+  @override
+  Future<void> play() async {
+    if (_service._player.processingState == ProcessingState.completed) {
+      await seek(Duration.zero);
+    }
+    await _service.play();
+  }
+
+  @override
+  Future<void> pause() => _service.pause();
+
+  @override
+  Future<void> stop() => _service.stop();
+
+  @override
+  Future<void> seek(Duration position) => _service.seek(position);
 }

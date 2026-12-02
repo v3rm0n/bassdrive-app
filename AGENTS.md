@@ -69,7 +69,6 @@ dependencies:
   just_audio: ^0.10.5
   just_audio_windows: ^0.2.2
   audio_service: ^0.18.18
-  just_audio_background: ^0.0.1-beta.17
   dio: ^5.9.1
   shared_preferences: ^2.3.0
   path_provider: ^2.1.5
@@ -241,7 +240,7 @@ flutter analyze
 
 ### Modifying Playback Behavior
 - Primary file: `lib/services/audio_player_service.dart`
-- Uses `just_audio` + `just_audio_background`
+- Uses `just_audio` for playback and an `audio_service` handler for system media controls
 
 ### Updating API Logic
 - Primary file: `lib/services/api_service.dart`

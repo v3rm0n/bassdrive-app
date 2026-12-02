@@ -262,6 +262,35 @@ void main() {
         find.text('Worldwide drum & bass, around the clock'), findsOneWidget);
   });
 
+  testWidgets('FullPlayer and MiniPlayer show ICY updates before the next poll',
+      (tester) async {
+    final api = _PendingApiService()..nowPlaying = 'Scheduled show';
+    final player = _FakeAudioPlayerService();
+    addTearDown(player.dispose);
+    await tester.pumpWidget(_archiveTestApp(api, player: player));
+    api._completer.complete(_archiveResponse({'Monday': 'Monday show'}));
+    await tester.pumpAndSettle();
+    await player.playLiveStream('https://example.com/live');
+    await tester.pump();
+    expect(find.text('Scheduled show'), findsOneWidget);
+
+    player.emitIcyTitle('First live mix');
+    await tester.pump();
+    expect(find.text('First live mix'), findsOneWidget);
+
+    await tester.tap(find.text('Archive'));
+    await tester.pump();
+    expect(find.text('Bassdrive 24/7 Stream / First live mix'), findsOneWidget);
+
+    player.emitIcyTitle('Next live mix');
+    await tester.pump();
+    expect(find.text('Bassdrive 24/7 Stream / Next live mix'), findsOneWidget);
+
+    player.emitIcyTitle(null);
+    await tester.pump();
+    expect(find.text('Bassdrive 24/7 Stream / Scheduled show'), findsOneWidget);
+  });
+
   testWidgets('Offline startup shows saved Archive and Favourites', (
     tester,
   ) async {
@@ -884,6 +913,10 @@ ListeningProgress _progressFor(Episode episode, DateTime lastPlayed) =>
 
 class _IdleAudioBackend extends Fake implements audio.AudioPlayer {
   @override
+  Stream<audio.PlayerEvent> get playerEventStream => const Stream.empty();
+  @override
+  Stream<audio.IcyMetadata?> get icyMetadataStream => const Stream.empty();
+  @override
   Stream<audio.PlayerState> get playerStateStream => const Stream.empty();
   @override
   Stream<Duration> get positionStream => const Stream.empty();
@@ -970,6 +1003,23 @@ class _FailingApiService extends ApiService {
 
 class _FakeAudioPlayerService extends ChangeNotifier
     implements AudioPlayerService {
+  String? _icyTitle;
+  String? _fallbackTitle;
+
+  @override
+  String? get liveNowPlaying => (isLive ? _icyTitle : null) ?? _fallbackTitle;
+
+  @override
+  void updateLiveMetadata(String? title) {
+    _fallbackTitle = title;
+    notifyListeners();
+  }
+
+  void emitIcyTitle(String? title) {
+    _icyTitle = title;
+    notifyListeners();
+  }
+
   @override
   PlayerState get state => PlayerState.idle;
 

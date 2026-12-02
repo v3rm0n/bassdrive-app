@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:audio_service/audio_service.dart';
 import 'package:bassdrive_radio/models/episode.dart';
 import 'package:bassdrive_radio/models/listening_progress.dart';
 import 'package:bassdrive_radio/services/audio_player_service.dart';
@@ -44,6 +45,99 @@ void main() {
     );
   });
   tearDown(() => service.dispose());
+
+  group('live metadata', () {
+    const streamUrl = 'https://example.com/live';
+
+    test('seeds the live source and media session with the known title',
+        () async {
+      service.updateLiveMetadata('  Bassdrive Breakfast  ');
+      await service.playLiveStream(streamUrl);
+
+      final item =
+          (backend.audioSource as audio.UriAudioSource).tag as MediaItem;
+      expect(item.title, 'Bassdrive Breakfast');
+      expect(item.artist, 'Bassdrive Live');
+      expect(item.album, '24/7 Drum & Bass Radio');
+      expect(service.mediaHandler.mediaItem.value, same(item));
+    });
+
+    test('publishes the first ICY title if it arrives during the load',
+        () async {
+      service.updateLiveMetadata('Scheduled show');
+      backend.icyTitleOnLoad = 'Mix already on air';
+      await service.playLiveStream(streamUrl);
+
+      expect(service.liveNowPlaying, 'Mix already on air');
+      expect(service.mediaHandler.mediaItem.value?.title, 'Mix already on air');
+      expect(backend.sourceLoads, 1);
+    });
+
+    test('publishes ICY and polling fallback without reloading playback',
+        () async {
+      await service.playLiveStream(streamUrl);
+      final session = service.mediaHandler;
+      expect(session.mediaItem.value?.title, 'Bassdrive Live');
+      expect(session.mediaItem.value?.artist, '24/7 Drum & Bass Radio');
+      service.updateLiveMetadata('First show');
+      expect(session.mediaItem.value?.title, 'First show');
+
+      final titles = <String?>[];
+      service.addListener(() => titles.add(service.liveNowPlaying));
+      backend.emitIcy('  Live\t mix\n by DJ A  ');
+      expect(service.liveNowPlaying, 'Live mix by DJ A');
+      expect(session.mediaItem.value?.title, 'Live mix by DJ A');
+      expect(session.queue.value.single.title, 'Live mix by DJ A');
+
+      service.updateLiveMetadata('Next show');
+      backend.emitIcy('Live mix by DJ A');
+      expect(titles, ['Live mix by DJ A']);
+      expect(session.mediaItem.value?.title, 'Live mix by DJ A');
+
+      backend.emitIcy(' \n ');
+      expect(service.liveNowPlaying, 'Next show');
+      expect(session.mediaItem.value?.title, 'Next show');
+      backend.emitIcy('DJ B');
+      backend.emitIcy(null);
+      expect(service.liveNowPlaying, 'Next show');
+      expect(session.mediaItem.value?.title, 'Next show');
+
+      service.updateLiveMetadata(null);
+      expect(service.liveNowPlaying, isNull);
+      expect(session.mediaItem.value?.title, 'Bassdrive Live');
+      expect(session.mediaItem.value?.album, isNull);
+      expect(backend.sourceLoads, 1);
+      expect(backend.playing, isTrue);
+      expect(session.playbackState.value.playing, isTrue);
+      await session.pause();
+      expect(session.playbackState.value.playing, isFalse);
+      expect(session.mediaItem.value?.title, 'Bassdrive Live');
+    });
+
+    test('clears ICY on a new stream, archive playback, and stop', () async {
+      service.updateLiveMetadata('Scheduled show');
+      await service.playLiveStream(streamUrl);
+      backend.emitIcy('First stream');
+      await service.playLiveStream('https://example.com/alternate');
+      expect(service.liveNowPlaying, 'Scheduled show');
+      expect(service.mediaHandler.mediaItem.value?.title, 'Scheduled show');
+
+      backend.emitIcy('Alternate stream');
+      downloads.local.complete(null);
+      await service.playEpisode(episode);
+      backend.emitIcy('Ignored archive metadata');
+      expect(service.liveNowPlaying, 'Scheduled show');
+      expect(service.mediaHandler.mediaItem.value?.title, episode.displayName);
+
+      await service.playLiveStream(streamUrl);
+      backend.emitIcy('Back on air');
+      await service.mediaHandler.stop();
+      backend.emitIcy('Late metadata');
+      expect(service.liveNowPlaying, 'Scheduled show');
+      expect(service.mediaHandler.mediaItem.value, isNull);
+      expect(service.isLive, isFalse);
+    });
+  });
 
   group('countdown sleep timer', () {
     setUp(() => service.playLiveStream('https://example.com/live'));
@@ -356,13 +450,37 @@ void main() {
 
 class _AudioBackend extends Fake implements audio.AudioPlayer {
   final events = StreamController<audio.PlayerState>.broadcast(sync: true);
+  final _icyEvents = StreamController<audio.IcyMetadata?>.broadcast(sync: true);
   final playback = Completer<void>();
   Uri? loaded;
+  int sourceLoads = 0;
+  String? icyTitleOnLoad;
   @override
   audio.AudioSource? audioSource;
 
   @override
   Stream<audio.PlayerState> get playerStateStream => events.stream;
+  @override
+  Stream<audio.PlayerEvent> get playerEventStream => events.stream.map(
+        (state) => audio.PlayerEvent(
+          playing: state.playing,
+          playbackEvent:
+              audio.PlaybackEvent(processingState: state.processingState),
+        ),
+      );
+  @override
+  Stream<audio.IcyMetadata?> get icyMetadataStream => _icyEvents.stream;
+  @override
+  audio.IcyMetadata? icyMetadata;
+
+  void emitIcy(String? title) {
+    icyMetadata = title == null
+        ? null
+        : audio.IcyMetadata(
+            info: audio.IcyInfo(title: title, url: null), headers: null);
+    _icyEvents.add(icyMetadata);
+  }
+
   @override
   Stream<Duration> get positionStream => const Stream.empty();
   @override
@@ -386,15 +504,18 @@ class _AudioBackend extends Fake implements audio.AudioPlayer {
       {bool preload = true,
       int? initialIndex,
       Duration? initialPosition}) async {
+    sourceLoads++;
     loaded = (source as audio.UriAudioSource).uri;
     audioSource = source;
     position = initialPosition ?? Duration.zero;
+    if (icyTitleOnLoad != null) emitIcy(icyTitleOnLoad);
     return duration;
   }
 
   @override
   Future<void> play() {
     playing = true;
+    events.add(audio.PlayerState(true, processingState));
     return playback.future;
   }
 
@@ -420,6 +541,7 @@ class _AudioBackend extends Fake implements audio.AudioPlayer {
   Future<void> dispose() async {
     playback.complete();
     await events.close();
+    await _icyEvents.close();
   }
 }
 
