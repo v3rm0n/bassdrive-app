@@ -50,6 +50,17 @@
       }
     }
 
+    #app-host {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #15111F;
+    }
+
     #safe-area-probe {
       position: fixed;
       top: 0;
@@ -119,6 +130,7 @@
   </style>
 </head>
 <body>
+  <div id="app-host"></div>
   <div id="safe-area-probe" aria-hidden="true"></div>
   <div id="splash" aria-label="Loading Bassdrive Radio">
     <svg class="splash-cone" viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -179,10 +191,12 @@
       }
 
       // In iOS standalone PWAs with black-translucent + viewport-fit=cover,
-      // WebKit sizes html (100%) to screenHeight - safeAreaTop, leaving a
-      // ~59-62px chin gap below Flutter's canvas because Flutter on iOS sizes
-      // itself from document.documentElement.clientHeight. Lock html/body to
-      // the full physical screen height on standalone iPhones.
+      // WebKit reports document.documentElement.clientHeight as
+      // (screenHeight - safeAreaTop), leaving a ~59-62px chin gap below
+      // Flutter's full-page canvas (per CSSOM View, html.clientHeight ignores
+      // CSS height). Mount Flutter into #app-host sized to the full physical
+      // screen so CustomElementDimensionsProvider reads #app-host.clientHeight
+      // instead of documentElement.clientHeight.
       function syncStandaloneViewport() {
         if (!isIosDevice() || !isStandalonePwa()) return false;
         var sw = window.screen ? window.screen.width : 0;
@@ -192,21 +206,33 @@
         var isIphone = minDim > 0 && minDim < 768;
         if (!isIphone) return false;
 
-        var targetHeight = isPortraitOrientation() ? maxDim : minDim;
-        if (targetHeight <= 0) return false;
+        var isPortrait = isPortraitOrientation();
+        var targetWidth = isPortrait ? minDim : maxDim;
+        var targetHeight = isPortrait ? maxDim : minDim;
+        if (targetWidth <= 0 || targetHeight <= 0) return false;
 
-        var docH = document.documentElement.clientHeight || 0;
-        var bodyH = document.body ? document.body.clientHeight : targetHeight;
-        if (Math.abs(docH - targetHeight) > 1 || Math.abs(bodyH - targetHeight) > 1) {
-          var px = targetHeight + 'px';
-          document.documentElement.style.height = px;
-          if (document.body) {
-            document.body.style.height = px;
-            document.body.style.bottom = 'auto';
-          }
-          return true;
+        var host = document.getElementById('app-host');
+        if (host) {
+          window.__bassdriveStandaloneHost = host;
+          host.style.display = 'block';
         }
-        return false;
+
+        var wPx = targetWidth + 'px';
+        var hPx = targetHeight + 'px';
+        var hostH = host ? host.clientHeight : 0;
+        var hostW = host ? host.clientWidth : 0;
+        var changed = Math.abs(hostH - targetHeight) > 1 || Math.abs(hostW - targetWidth) > 1;
+
+        document.documentElement.style.height = hPx;
+        if (document.body) {
+          document.body.style.height = hPx;
+          document.body.style.bottom = 'auto';
+        }
+        if (host) {
+          host.style.width = wPx;
+          host.style.height = hPx;
+        }
+        return changed;
       }
 
       function readSafeAreaInsets() {

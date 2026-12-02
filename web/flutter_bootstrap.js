@@ -13,7 +13,11 @@ if ('serviceWorker' in navigator) {
 
 _flutter.loader.load({
   onEntrypointLoaded: async function (engineInitializer) {
-    const appRunner = await engineInitializer.initializeEngine();
+    const config = {};
+    if (window.__bassdriveStandaloneHost) {
+      config.hostElement = window.__bassdriveStandaloneHost;
+    }
+    const appRunner = await engineInitializer.initializeEngine(config);
     await appRunner.runApp();
   },
 });
