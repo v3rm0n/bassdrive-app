@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,6 +10,7 @@ class StorageService {
   static const String _progressKey = 'listening_progress';
   static const String _completedKey = 'completed_episodes';
   static const String _favouritesKey = 'favourite_episodes';
+  static const String _followedShowsKey = 'followed_shows';
   static const String _liveStreamTimeKey = 'live_stream_listening_time';
   static const String _archivesTimeKey = 'archives_listening_time';
   static const String _autoDownloadEnabledKey = 'auto_download_enabled';
@@ -22,12 +24,17 @@ class StorageService {
   SharedPreferences? _prefs;
   Set<String>? _favouritesCache;
   Set<String>? _completedCache;
+  Set<String> _followedShowsCache = {};
+  Future<void>? _followedShowsWrite;
   final ValueNotifier<int> _favouritesVersion = ValueNotifier<int>(0);
+  final ValueNotifier<int> _followedShowsVersion = ValueNotifier<int>(0);
   final ValueNotifier<int> _progressVersion = ValueNotifier<int>(0);
   final ValueNotifier<bool> _autoDownloadEnabled = ValueNotifier<bool>(false);
 
   /// Notifies listeners whenever the saved favourites set changes.
   ValueListenable<int> get favouritesListenable => _favouritesVersion;
+
+  ValueListenable<int> get followedShowsListenable => _followedShowsVersion;
 
   /// Notifies listeners when listening progress is saved, completed or cleared.
   ValueListenable<int> get progressListenable => _progressVersion;
@@ -43,6 +50,63 @@ class StorageService {
     _completedCache = (_prefs!.getStringList(_completedKey) ?? []).toSet();
     _autoDownloadEnabled.value =
         _prefs!.getBool(_autoDownloadEnabledKey) ?? false;
+    final followedShows =
+        (_prefs!.getStringList(_followedShowsKey) ?? []).toSet();
+    if (!setEquals(_followedShowsCache, followedShows)) {
+      _followedShowsCache = followedShows;
+      _followedShowsVersion.value++;
+    }
+  }
+
+  bool isShowFollowedSync(String showId) =>
+      _followedShowsCache.contains(showId);
+
+  Future<bool> isShowFollowed(String showId) async {
+    if (_prefs == null) await initialize();
+    return isShowFollowedSync(showId);
+  }
+
+  Future<Set<String>> getFollowedShowIds() async {
+    if (_prefs == null) await initialize();
+    return Set.of(_followedShowsCache);
+  }
+
+  Future<void> followShow(String showId) =>
+      _updateFollowedShow(showId, followed: true);
+
+  Future<void> unfollowShow(String showId) =>
+      _updateFollowedShow(showId, followed: false);
+
+  Future<void> toggleFollowShow(String showId) => _updateFollowedShow(showId);
+
+  Future<void> _updateFollowedShow(String showId, {bool? followed}) {
+    return _queueFollowedShowsWrite(() async {
+      if (_prefs == null) await initialize();
+      final next = Set.of(_followedShowsCache);
+      final shouldFollow = followed ?? !next.contains(showId);
+      final changed = shouldFollow ? next.add(showId) : next.remove(showId);
+      if (!changed) return;
+
+      final saved =
+          await _prefs!.setStringList(_followedShowsKey, next.toList());
+      if (!saved) throw StateError('Could not save followed shows');
+      _followedShowsCache = next;
+      _followedShowsVersion.value++;
+    });
+  }
+
+  // Serialize changes to the saved set, including app-state resets.
+  Future<void> _queueFollowedShowsWrite(Future<void> Function() write) async {
+    final previous = _followedShowsWrite;
+    final completion = Completer<void>();
+    _followedShowsWrite = completion.future;
+    try {
+      if (previous != null) await previous;
+      await write();
+    } finally {
+      if (_followedShowsWrite == completion.future) _followedShowsWrite = null;
+      completion.complete();
+    }
   }
 
   Future<void> setAutoDownloadEnabled(bool enabled) async {
@@ -236,16 +300,20 @@ class StorageService {
   }
 
   /// Clears ALL app state from SharedPreferences - USE WITH CAUTION
-  Future<void> clearAllAppState() async {
-    if (_prefs == null) await initialize();
+  Future<void> clearAllAppState() {
+    return _queueFollowedShowsWrite(() async {
+      if (_prefs == null) await initialize();
 
-    _favouritesCache?.clear();
-    _completedCache?.clear();
-    await _prefs!.clear();
-    _autoDownloadEnabled.value =
-        _prefs!.getBool(_autoDownloadEnabledKey) ?? false;
-    _favouritesVersion.value++;
-    _progressVersion.value++;
+      _favouritesCache?.clear();
+      _completedCache?.clear();
+      await _prefs!.clear();
+      _followedShowsCache.clear();
+      _autoDownloadEnabled.value =
+          _prefs!.getBool(_autoDownloadEnabledKey) ?? false;
+      _favouritesVersion.value++;
+      _progressVersion.value++;
+      _followedShowsVersion.value++;
+    });
   }
 
   // ==================== FAVOURITES ====================

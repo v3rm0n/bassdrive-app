@@ -71,8 +71,9 @@ Future<void> showSettingsSheet(
                 context,
                 title: 'Clear all app state?',
                 message:
-                    'Clear saved settings, favourites, listening history, and '
-                    'the download list? Downloaded audio files stay on this device.',
+                    'Clear saved settings, favourites, followed shows, listening '
+                    'history, and the download list? Downloaded audio files stay '
+                    'on this device.',
                 action: storageService.clearAllAppState,
               ),
             ),

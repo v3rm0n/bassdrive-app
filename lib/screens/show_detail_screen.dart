@@ -127,7 +127,9 @@ class _ShowDetailScreenState extends State<ShowDetailScreen> {
                                 overflow: TextOverflow.ellipsis,
                               ),
                               const SizedBox(height: 6),
-                              Row(
+                              Wrap(
+                                spacing: AppSpacing.sm,
+                                crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
                                   Container(
                                     padding: const EdgeInsets.symmetric(
@@ -138,16 +140,37 @@ class _ShowDetailScreenState extends State<ShowDetailScreen> {
                                       color: AppColors.surfaceRaised,
                                       borderRadius:
                                           BorderRadius.circular(AppRadii.xs),
-                                      border: Border.all(
-                                          color: AppColors.outline),
+                                      border:
+                                          Border.all(color: AppColors.outline),
                                     ),
                                     child: Text(
                                       '${widget.show.episodes.length} episodes in the archive',
-                                      style: theme.textTheme.labelSmall
-                                          ?.copyWith(
+                                      style:
+                                          theme.textTheme.labelSmall?.copyWith(
                                         color: AppColors.textSecondary,
                                       ),
                                     ),
+                                  ),
+                                  ValueListenableBuilder<int>(
+                                    valueListenable: widget
+                                        .storageService.followedShowsListenable,
+                                    builder: (context, version, child) {
+                                      final isFollowed = widget.storageService
+                                          .isShowFollowedSync(widget.show.id);
+                                      return TextButton.icon(
+                                        onPressed: () => widget.storageService
+                                            .toggleFollowShow(widget.show.id),
+                                        icon: Icon(
+                                          isFollowed
+                                              ? Icons.star_rounded
+                                              : Icons.star_border_rounded,
+                                          size: 18,
+                                        ),
+                                        label: Text(
+                                          isFollowed ? 'Following' : 'Follow',
+                                        ),
+                                      );
+                                    },
                                   ),
                                 ],
                               ),

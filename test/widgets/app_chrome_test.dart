@@ -15,7 +15,9 @@ import 'package:bassdrive_radio/utils/platform_utils.dart';
 import 'package:bassdrive_radio/utils/theme.dart';
 import 'package:bassdrive_radio/utils/web_safe_area.dart';
 import 'package:bassdrive_radio/widgets/adaptive_navigation.dart';
+import 'package:bassdrive_radio/widgets/episode_list_item.dart';
 import 'package:bassdrive_radio/widgets/mini_player.dart';
+import 'package:bassdrive_radio/widgets/show_list_item.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart' as audio;
@@ -393,6 +395,123 @@ void main() {
     }
   });
 
+  testWidgets('following from show pages and rows builds the latest feed',
+      (tester) async {
+    final older = _archiveEpisode('[2026.11.20] Older set', 'Night shift', '1');
+    final newest =
+        _archiveEpisode('[2026.12.02] Newest set', 'Night shift', '2');
+    final middle =
+        _archiveEpisode('[2026.11.25] Another set', 'Day shift', '3');
+    final undated = _archiveEpisode('Undated set', 'Day shift', '4');
+    final api = _PendingApiService();
+    api._completer.complete(ApiResponse(
+      live: 'https://example.com/live',
+      archive: {
+        'Monday': ArchiveDay(day: 'Monday', shows: [
+          Show(name: older.show, episodes: [older, newest]),
+        ]),
+        'Friday': ArchiveDay(day: 'Friday', shows: [
+          Show(name: middle.show, episodes: [undated, middle]),
+        ]),
+      },
+    ));
+    await tester.pumpWidget(_archiveTestApp(api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Following'));
+    await tester.pumpAndSettle();
+    expect(find.text('No followed shows yet'), findsOneWidget);
+    expect(find.byType(RefreshIndicator), findsOneWidget);
+
+    await tester.tap(find.text('Mon'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(older.show));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Follow'));
+    await tester.pumpAndSettle();
+    expect(find.text('Following'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Unfollow show'), findsOneWidget);
+
+    await tester.tap(find.text('Fri'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Follow show'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Unfollow show'), findsOneWidget);
+
+    await tester.tap(find.text('Following'));
+    await tester.pumpAndSettle();
+    expect(find.text('LATEST FROM YOUR SHOWS'), findsOneWidget);
+    expect(
+      tester
+          .widgetList<EpisodeListItem>(find.byType(EpisodeListItem))
+          .map((row) => row.episode.id),
+      [newest.id, middle.id, older.id, undated.id],
+    );
+
+    await tester.tap(find.widgetWithText(ActionChip, older.show));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Following'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ActionChip, older.show), findsNothing);
+    expect(find.text(newest.title), findsNothing);
+    expect(find.text(middle.title), findsOneWidget);
+  });
+
+  testWidgets('archive search groups matching shows and plays guest results',
+      (tester) async {
+    final player = _FakeAudioPlayerService();
+    final older =
+        _archiveEpisode('[2026.11.20] Guest B2B set', 'Day shift', '1');
+    final newest =
+        _archiveEpisode('Guest [2026.12.02]B2B session', 'Night shift', '2');
+    final api = _PendingApiService();
+    api._completer.complete(ApiResponse(
+      live: 'https://example.com/live',
+      archive: {
+        'Monday': ArchiveDay(day: 'Monday', shows: [
+          Show(name: 'Guest B2B Radio', episodes: []),
+          Show(name: older.show, episodes: [older]),
+        ]),
+        'Friday': ArchiveDay(day: 'Friday', shows: [
+          Show(name: newest.show, episodes: [newest]),
+        ]),
+      },
+    ));
+    await tester.pumpWidget(_archiveTestApp(api, player: player));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    final search = find.byType(TextField);
+    await tester.enterText(search, 'no match');
+    await tester.pumpAndSettle();
+    expect(find.text('No shows or episodes match "no match"'), findsOneWidget);
+
+    await tester.enterText(search, 'gUeSt B2b');
+    await tester.pumpAndSettle();
+    expect(find.text('SHOWS'), findsOneWidget);
+    expect(find.text('EPISODES'), findsOneWidget);
+    final showRow = tester.widget<ShowListItem>(find.byType(ShowListItem));
+    expect(showRow.show.name, 'Guest B2B Radio');
+    expect(showRow.dayLabel, 'Monday');
+    expect(
+      tester
+          .widgetList<EpisodeListItem>(find.byType(EpisodeListItem))
+          .map((row) => row.episode.id),
+      [newest.id, older.id],
+    );
+
+    await tester.tap(find.text(newest.title));
+    await tester.pumpAndSettle();
+    expect(player.currentEpisode, same(newest));
+    expect(player.episodeStarts, 1);
+    expect(find.byType(FullPlayer), findsOneWidget);
+  });
+
   testWidgets('Desktop adaptive navigation highlights the Radio destination', (
     tester,
   ) async {
@@ -586,7 +705,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Night');
     await tester.pumpAndSettle();
-    expect(find.text('Night shift'), findsOneWidget);
+    expect(find.widgetWithText(ShowListItem, 'Night shift'), findsOneWidget);
 
     await tester.tap(find.text('Radio'));
     await tester.pumpAndSettle();
@@ -747,6 +866,11 @@ Widget _archiveTestApp(ApiService api, {AudioPlayerService? player}) =>
         storageService: StorageService(),
       ),
     );
+
+Episode _archiveEpisode(String name, String show, String path) {
+  final url = 'https://example.com/$path.mp3';
+  return Episode(name: name, show: show, url: url, encodedUrl: url);
+}
 
 ListeningProgress _progressFor(Episode episode, DateTime lastPlayed) =>
     ListeningProgress(

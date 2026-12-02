@@ -48,6 +48,57 @@ void main() {
     }
   });
 
+  test('followed shows load from preferences and notify on changes', () async {
+    SharedPreferences.setMockInitialValues({
+      'followed_shows': ['Saved show'],
+    });
+    await storage.initialize();
+    expect(storage.isShowFollowedSync('Saved show'), isTrue);
+    expect(await storage.isShowFollowed('Other show'), isFalse);
+
+    final snapshots = <bool>[];
+    void listener() => snapshots.add(storage.isShowFollowedSync('Other show'));
+    storage.followedShowsListenable.addListener(listener);
+    addTearDown(() => storage.followedShowsListenable.removeListener(listener));
+
+    await storage.followShow('Other show');
+    await storage.followShow('Other show');
+    await storage.unfollowShow('Other show');
+    await storage.unfollowShow('Other show');
+    await storage.toggleFollowShow('Other show');
+    expect(snapshots, [true, false, true]);
+
+    final ids = await storage.getFollowedShowIds();
+    expect(ids, {'Saved show', 'Other show'});
+    ids.clear();
+    expect(storage.isShowFollowedSync('Other show'), isTrue);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    await storage.initialize();
+    expect(await storage.getFollowedShowIds(), {'Saved show', 'Other show'});
+    expect(snapshots, [true, false, true]);
+  });
+
+  test('clearing app state removes followed shows and notifies listeners',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    await storage.initialize();
+    await storage.followShow('Saved show');
+    final before = storage.followedShowsListenable.value;
+
+    await Future.wait([
+      storage.followShow('Another show'),
+      storage.clearAllAppState(),
+    ]);
+
+    expect(storage.followedShowsListenable.value, before + 2);
+    expect(storage.isShowFollowedSync('Saved show'), isFalse);
+    expect(await storage.getFollowedShowIds(), isEmpty);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    expect(prefs.containsKey('followed_shows'), isFalse);
+  });
+
   test('progress mutations notify and resets clear the last played episode',
       () async {
     SharedPreferences.setMockInitialValues({});

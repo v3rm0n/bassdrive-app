@@ -7,12 +7,16 @@ class ShowListItem extends StatelessWidget {
   final Show show;
   final VoidCallback onTap;
   final String? dayLabel;
+  final bool isFollowed;
+  final VoidCallback? onToggleFollow;
 
   const ShowListItem({
     super.key,
     required this.show,
     required this.onTap,
     this.dayLabel,
+    this.isFollowed = false,
+    this.onToggleFollow,
   });
 
   @override
@@ -103,6 +107,22 @@ class ShowListItem extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: AppSpacing.xs),
+              if (onToggleFollow != null)
+                IconButton(
+                  tooltip: isFollowed ? 'Unfollow show' : 'Follow show',
+                  isSelected: isFollowed,
+                  onPressed: onToggleFollow,
+                  icon: const Icon(
+                    Icons.star_border_rounded,
+                    color: AppColors.textSecondary,
+                    size: 20,
+                  ),
+                  selectedIcon: const Icon(
+                    Icons.star_rounded,
+                    color: AppColors.signal,
+                    size: 20,
+                  ),
+                ),
               Container(
                 width: 30,
                 height: 30,
