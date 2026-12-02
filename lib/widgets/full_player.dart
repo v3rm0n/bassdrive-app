@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../models/episode.dart';
 import '../screens/listening_stats_screen.dart';
 import '../services/audio_player_service.dart';
 import '../services/download_service.dart';
@@ -10,6 +11,7 @@ import '../ui/theme/app_theme_tokens.dart';
 class FullPlayer extends StatefulWidget {
   final AudioPlayerService playerService;
   final StorageService storageService;
+  final DownloadService? downloadService;
   final String? liveStreamUrl;
   final String? nowPlaying;
 
@@ -18,6 +20,7 @@ class FullPlayer extends StatefulWidget {
     required this.playerService,
     required this.storageService,
     required this.liveStreamUrl,
+    this.downloadService,
     this.nowPlaying,
   });
 
@@ -26,18 +29,31 @@ class FullPlayer extends StatefulWidget {
 }
 
 class _FullPlayerState extends State<FullPlayer> {
-  final DownloadService _downloadService = DownloadService();
+  late DownloadService _downloadService;
+  ({String episodeId, DownloadStatus status, int percent})? _shownDownload;
   bool _isFavourite = false;
   String? _loadedEpisodeId;
 
   @override
   void initState() {
     super.initState();
+    _downloadService = widget.downloadService ?? DownloadService();
     _syncEpisodeStatus();
     widget.playerService.addListener(_syncEpisodeStatus);
     widget.storageService.favouritesListenable
         .addListener(_onFavouritesChanged);
     _downloadService.addListener(_onDownloadChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant FullPlayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.downloadService != widget.downloadService) {
+      _downloadService.removeListener(_onDownloadChanged);
+      _downloadService = widget.downloadService ?? DownloadService();
+      _shownDownload = null;
+      _downloadService.addListener(_onDownloadChanged);
+    }
   }
 
   @override
@@ -50,7 +66,77 @@ class _FullPlayerState extends State<FullPlayer> {
   }
 
   void _onDownloadChanged() {
-    if (mounted) setState(() {});
+    final episodeId = widget.playerService.currentEpisode?.id;
+    final shown = _shownDownload;
+    if (!mounted ||
+        widget.playerService.isLive ||
+        shown == null ||
+        shown.episodeId != episodeId) {
+      return;
+    }
+
+    if (_downloadService.getDownloadStatus(shown.episodeId) != shown.status ||
+        (_downloadService.getDownloadProgress(shown.episodeId) * 100).floor() !=
+            shown.percent) {
+      setState(() {});
+    }
+  }
+
+  Widget _buildDownloadButton(Episode episode) {
+    final status = _downloadService.getDownloadStatus(episode.id);
+    final progress = _downloadService.getDownloadProgress(episode.id);
+    _shownDownload = (
+      episodeId: episode.id,
+      status: status,
+      percent: (progress * 100).floor(),
+    );
+
+    Future<void> download() =>
+        _downloadService.downloadEpisode(episode, type: DownloadType.manual);
+
+    switch (status) {
+      case DownloadStatus.notDownloaded:
+        return IconButton(
+          icon: const Icon(Icons.download_outlined),
+          tooltip: 'Download episode',
+          color: AppColors.textSecondary,
+          onPressed: download,
+        );
+      case DownloadStatus.downloading:
+        return Tooltip(
+          message: 'Downloading ${(progress * 100).toInt()}%',
+          child: SizedBox(
+            width: 44,
+            height: 44,
+            child: Center(
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                  value: progress,
+                  strokeWidth: 2,
+                  color: AppColors.signal,
+                  backgroundColor: AppColors.outline,
+                ),
+              ),
+            ),
+          ),
+        );
+      case DownloadStatus.downloaded:
+        return const IconButton(
+          icon: Icon(Icons.download_done),
+          tooltip: 'Downloaded',
+          disabledColor: AppColors.signal,
+          onPressed: null,
+        );
+      case DownloadStatus.error:
+        return IconButton(
+          icon: const Icon(Icons.error_outline),
+          tooltip: 'Download failed. Retry',
+          color: AppColors.error,
+          onPressed: download,
+        );
+    }
   }
 
   void _onFavouritesChanged() {
@@ -128,6 +214,7 @@ class _FullPlayerState extends State<FullPlayer> {
     final liveAvailable = widget.liveStreamUrl != null;
     final showLiveBadge = viewState.isLive || (isReadyState && liveAvailable);
     final currentEpisode = widget.playerService.currentEpisode;
+    _shownDownload = null;
 
     final String modeKicker = viewState.isLive
         ? 'LIVE STREAM DECK'
@@ -196,6 +283,8 @@ class _FullPlayerState extends State<FullPlayer> {
                           ? 'Remove from favourites'
                           : 'Add to favourites',
                     ),
+                    if (DownloadService.isSupported)
+                      _buildDownloadButton(currentEpisode),
                   ],
                   IconButton(
                     icon: const Icon(Icons.bar_chart),
