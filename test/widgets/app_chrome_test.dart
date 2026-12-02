@@ -8,11 +8,13 @@ import 'package:bassdrive_radio/models/show.dart';
 import 'package:bassdrive_radio/widgets/full_player.dart';
 import 'package:bassdrive_radio/services/api_service.dart';
 import 'package:bassdrive_radio/services/audio_player_service.dart';
+import 'package:bassdrive_radio/services/download_service.dart';
 import 'package:bassdrive_radio/services/storage_service.dart';
 import 'package:bassdrive_radio/utils/platform_utils.dart';
 import 'package:bassdrive_radio/utils/theme.dart';
 import 'package:bassdrive_radio/utils/web_safe_area.dart';
 import 'package:bassdrive_radio/widgets/adaptive_navigation.dart';
+import 'package:bassdrive_radio/widgets/mini_player.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -42,31 +44,35 @@ void main() {
     expect(find.text('Tuning in'), findsOneWidget);
     expect(
         find.text('Loading the live stream and show archive.'), findsOneWidget);
-    await tester.tap(find.text('Downloads'));
-    await tester.pumpAndSettle();
-    expect(find.text('No Downloads'), findsOneWidget);
-    final autoCache = find.text('Auto-cache played episodes');
-    expect(StorageService().autoDownloadEnabled, isFalse);
-    await tester.tap(autoCache);
-    await tester.pumpAndSettle();
-    expect(StorageService().autoDownloadEnabled, isTrue);
+    expect(find.byType(FullPlayer), findsNothing);
+    if (DownloadService.isSupported) {
+      await tester.tap(find.text('Downloads'));
+      await tester.pumpAndSettle();
+      expect(find.text('No Downloads'), findsOneWidget);
+      final autoCache = find.text('Auto-cache played episodes');
+      expect(StorageService().autoDownloadEnabled, isFalse);
+      await tester.tap(autoCache);
+      await tester.pumpAndSettle();
+      expect(StorageService().autoDownloadEnabled, isTrue);
+    }
     await tester.pumpWidget(const SizedBox());
     pendingApi._completer.completeError(Exception('late response'));
     await tester.pump();
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('HomeScreen error state renders styled retry action', (
+  testWidgets('Radio retries the connection and supports offline playback', (
     tester,
   ) async {
     final failingApi = _FailingApiService();
+    final player = _FakeAudioPlayerService();
 
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.darkTheme,
         home: HomeScreen(
           apiService: failingApi,
-          playerService: _FakeAudioPlayerService(),
+          playerService: player,
           storageService: StorageService(),
         ),
       ),
@@ -80,20 +86,31 @@ void main() {
     await tester.tap(find.text('Try again'));
     await tester.pump();
     expect(failingApi.fetchCallCount, 2);
-    await tester.tap(find.text('Downloads'));
+    if (DownloadService.isSupported) {
+      await tester.tap(find.text('Downloads'));
+      await tester.pumpAndSettle();
+      expect(find.text('No Downloads'), findsOneWidget);
+      await tester.tap(find.text('Radio'));
+      await tester.pumpAndSettle();
+      expect(find.text("Can't reach Bassdrive"), findsOneWidget);
+    }
+
+    await player.playEpisode(Episode(
+      name: 'Offline mix',
+      show: 'Night shift',
+      url: 'https://example.com/offline',
+      encodedUrl: 'https://example.com/offline',
+    ));
     await tester.pumpAndSettle();
-    expect(find.text('No Downloads'), findsOneWidget);
-    await tester.tap(find.text('Player'));
-    await tester.pumpAndSettle();
-    expect(find.text('Choose an episode from Downloads'), findsOneWidget);
+    expect(find.byType(FullPlayer), findsOneWidget);
+    expect(find.text('Offline mix'), findsOneWidget);
+    expect(find.text("Can't reach Bassdrive"), findsNothing);
+    expect(find.text('Switch to live'), findsNothing);
   });
 
-  testWidgets('live metadata refreshes on both live surfaces', (tester) async {
+  testWidgets('Radio shows and refreshes live metadata', (tester) async {
     final api = _PendingApiService()
       ..nowPlaying = 'First show - hosted by DJ A';
-    api._completer.complete(
-      ApiResponse(live: 'https://example.com/live', archive: {}),
-    );
     await tester.pumpWidget(MaterialApp(
       theme: AppTheme.darkTheme,
       home: HomeScreen(
@@ -102,11 +119,15 @@ void main() {
         storageService: StorageService(),
       ),
     ));
+    expect(find.text('Tuning in'), findsOneWidget);
+    api._completer.complete(
+      ApiResponse(live: 'https://example.com/live', archive: {}),
+    );
     await tester.pumpAndSettle();
+    expect(find.byType(FullPlayer), findsOneWidget);
     expect(find.text(api.nowPlaying!), findsOneWidget);
 
-    await tester.tap(find.text('Listen live'));
-    await tester.tap(find.text('Player'));
+    await tester.tap(find.byIcon(Icons.play_arrow));
     await tester.pumpAndSettle();
     expect(find.text('Bassdrive live'), findsOneWidget);
     expect(find.text(api.nowPlaying!), findsOneWidget);
@@ -158,24 +179,26 @@ void main() {
     }
   });
 
-  testWidgets('Desktop adaptive navigation highlights player destination', (
+  testWidgets('Desktop adaptive navigation highlights the Radio destination', (
     tester,
   ) async {
+    PlatformUtils.debugIsDesktopOverride = true;
+    addTearDown(() => PlatformUtils.debugIsDesktopOverride = null);
     int? selectedIndex;
 
     const destinations = [
       NavigationItem(
         icon: Icons.radio_outlined,
         selectedIcon: Icons.radio,
-        label: 'Live',
+        label: 'Radio',
         index: 0,
+        isProminent: true,
       ),
       NavigationItem(
-        icon: Icons.play_circle_outline,
-        selectedIcon: Icons.play_circle_filled,
-        label: 'Player',
+        icon: Icons.library_music_outlined,
+        selectedIcon: Icons.library_music,
+        label: 'Archive',
         index: 1,
-        isProminent: true,
       ),
     ];
 
@@ -183,7 +206,7 @@ void main() {
       MaterialApp(
         theme: AppTheme.darkTheme,
         home: AdaptiveNavigation(
-          currentIndex: 1,
+          currentIndex: 0,
           onDestinationSelected: (index) => selectedIndex = index,
           destinations: destinations,
           content: const SizedBox.shrink(),
@@ -191,13 +214,12 @@ void main() {
       ),
     );
 
-    final Icon activePlayerIcon =
-        tester.widget(find.byIcon(Icons.play_circle_filled));
-    expect(activePlayerIcon.color, isNotNull);
+    final Icon activeRadioIcon = tester.widget(find.byIcon(Icons.radio));
+    expect(activeRadioIcon.color, isNotNull);
 
-    await tester.tap(find.text('Live'));
+    await tester.tap(find.text('Archive'));
     await tester.pump();
-    expect(selectedIndex, 0);
+    expect(selectedIndex, 1);
   });
 
   testWidgets('MiniPlayer dock appears on browse tabs while audio is active', (
@@ -239,97 +261,72 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // On Live tab (index 0), MiniPlayer is hidden.
-    expect(find.text('ARCHIVE DECK'), findsNothing);
+    expect(find.byType(FullPlayer), findsOneWidget);
+    expect(find.byType(MiniPlayer), findsNothing);
 
-    // On Archive tab (index 1), MiniPlayer dock is visible.
-    await tester.tap(find.text('Archive'));
-    await tester.pumpAndSettle();
-    expect(find.text('ARCHIVE DECK'), findsOneWidget);
+    for (final label in [
+      'Archive',
+      'Favourites',
+      if (DownloadService.isSupported) 'Downloads',
+    ]) {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(find.byType(MiniPlayer), findsOneWidget);
+    }
 
-    // Tapping the MiniPlayer dock opens FullPlayer (index 2) and hides MiniPlayer.
     await tester.tap(find.text('ARCHIVE DECK'));
     await tester.pumpAndSettle();
     expect(find.byType(FullPlayer), findsOneWidget);
-    expect(find.text('ARCHIVE DECK'), findsNothing);
+    expect(find.byType(MiniPlayer), findsNothing);
   });
 
-  testWidgets(
-      'Mobile bottom bar aligns all tabs evenly for both even (4) and odd (5) counts',
-      (tester) async {
+  testWidgets('HomeScreen aligns supported mobile destinations evenly', (
+    tester,
+  ) async {
     PlatformUtils.debugIsDesktopOverride = false;
     addTearDown(() => PlatformUtils.debugIsDesktopOverride = null);
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-
-    const fourDestinations = [
-      NavigationItem(
-        icon: Icons.radio_outlined,
-        selectedIcon: Icons.radio,
-        label: 'Live',
-        index: 0,
-      ),
-      NavigationItem(
-        icon: Icons.library_music_outlined,
-        selectedIcon: Icons.library_music,
-        label: 'Archive',
-        index: 1,
-      ),
-      NavigationItem(
-        icon: Icons.play_circle_outline,
-        selectedIcon: Icons.play_circle_filled,
-        label: 'Player',
-        index: 2,
-        isProminent: true,
-      ),
-      NavigationItem(
-        icon: Icons.favorite_outline,
-        selectedIcon: Icons.favorite,
-        label: 'Favourites',
-        index: 3,
-      ),
-    ];
-
-    int? selectedIndex;
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.darkTheme,
-        home: AdaptiveNavigation(
-          currentIndex: 1,
-          onDestinationSelected: (index) => selectedIndex = index,
-          destinations: fourDestinations,
-          content: const SizedBox.shrink(),
-          isAudioPlaying: true,
-          isLiveAudio: false,
-        ),
-      ),
+    final api = _PendingApiService();
+    api._completer.complete(
+      ApiResponse(live: 'https://example.com/live', archive: {}),
     );
+
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.darkTheme,
+      home: HomeScreen(
+        apiService: api,
+        playerService: _FakeAudioPlayerService(),
+        storageService: StorageService(),
+      ),
+    ));
     await tester.pumpAndSettle();
 
-    // Every label shares the exact same vertical baseline (no lopsided prominent circle).
-    final liveY = tester.getCenter(find.text('Live')).dy;
-    final archiveY = tester.getCenter(find.text('Archive')).dy;
-    final playerY = tester.getCenter(find.text('Player')).dy;
-    final favouritesY = tester.getCenter(find.text('Favourites')).dy;
-    expect(archiveY, closeTo(liveY, 0.5));
-    expect(playerY, closeTo(liveY, 0.5));
-    expect(favouritesY, closeTo(liveY, 0.5));
+    final navigation =
+        tester.widget<AdaptiveNavigation>(find.byType(AdaptiveNavigation));
+    final labels = [
+      'Radio',
+      'Archive',
+      'Favourites',
+      if (DownloadService.isSupported) 'Downloads',
+    ];
+    expect(navigation.destinations.map((item) => item.label), labels);
+    expect(
+      navigation.destinations.map((item) => item.index),
+      List.generate(labels.length, (index) => index),
+    );
+    expect(
+        navigation.destinations.singleWhere((item) => item.isProminent).label,
+        'Radio');
 
-    // Equal horizontal spacing across the 4 tabs.
-    final x0 = tester.getCenter(find.text('Live')).dx;
-    final x1 = tester.getCenter(find.text('Archive')).dx;
-    final x2 = tester.getCenter(find.text('Player')).dx;
-    final x3 = tester.getCenter(find.text('Favourites')).dx;
-    expect((x1 - x0), closeTo(x2 - x1, 1.5));
-    expect((x2 - x1), closeTo(x3 - x2, 1.5));
-
-    // Active audio indicator switches the Player icon to graphic_eq_rounded.
-    expect(find.byIcon(Icons.graphic_eq_rounded), findsOneWidget);
-
-    await tester.tap(find.text('Favourites'));
-    await tester.pump();
-    expect(selectedIndex, 3);
+    final centers =
+        labels.map((label) => tester.getCenter(find.text(label))).toList();
+    final spacing = centers[1].dx - centers[0].dx;
+    for (var index = 1; index < centers.length; index++) {
+      expect(centers[index].dy, closeTo(centers[0].dy, 0.5));
+      expect(centers[index].dx - centers[index - 1].dx, closeTo(spacing, 1.5));
+    }
   });
 
   testWidgets(
@@ -370,14 +367,14 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Open Archive, enter a search query, switch to Player, and return to Archive.
+    // Open Archive, enter a search query, switch to Radio, and return to Archive.
     await tester.tap(find.text('Archive'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Night');
     await tester.pumpAndSettle();
     expect(find.text('Night shift'), findsOneWidget);
 
-    await tester.tap(find.text('Player'));
+    await tester.tap(find.text('Radio'));
     await tester.pumpAndSettle();
     expect(find.byType(FullPlayer), findsOneWidget);
 
@@ -460,8 +457,9 @@ void main() {
       NavigationItem(
         icon: Icons.radio_outlined,
         selectedIcon: Icons.radio,
-        label: 'Live',
+        label: 'Radio',
         index: 0,
+        isProminent: true,
       ),
       NavigationItem(
         icon: Icons.library_music_outlined,
@@ -470,16 +468,15 @@ void main() {
         index: 1,
       ),
       NavigationItem(
-        icon: Icons.play_circle_outline,
-        selectedIcon: Icons.play_circle_filled,
-        label: 'Player',
-        index: 2,
-        isProminent: true,
-      ),
-      NavigationItem(
         icon: Icons.favorite_outline,
         selectedIcon: Icons.favorite,
         label: 'Favourites',
+        index: 2,
+      ),
+      NavigationItem(
+        icon: Icons.download_outlined,
+        selectedIcon: Icons.download,
+        label: 'Downloads',
         index: 3,
       ),
     ];
@@ -504,7 +501,7 @@ void main() {
 
     // Every nav item's label must sit completely clear of the 34px Home Indicator zone.
     const homeIndicatorTop = 852.0 - 34.0;
-    for (final label in ['Live', 'Archive', 'Player', 'Favourites']) {
+    for (final label in ['Radio', 'Archive', 'Favourites', 'Downloads']) {
       final rect = tester.getRect(find.text(label));
       expect(
         rect.bottom,
@@ -517,11 +514,11 @@ void main() {
     await tester.pump();
     expect(selectedIndex, 1);
 
-    await tester.tap(find.text('Player'));
+    await tester.tap(find.text('Favourites'));
     await tester.pump();
     expect(selectedIndex, 2);
 
-    await tester.tap(find.text('Favourites'));
+    await tester.tap(find.text('Downloads'));
     await tester.pump();
     expect(selectedIndex, 3);
   });

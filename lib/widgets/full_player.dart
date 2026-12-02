@@ -211,14 +211,16 @@ class _FullPlayerState extends State<FullPlayer> {
     );
 
     final isReadyState = !viewState.hasContent;
-    final liveAvailable = widget.liveStreamUrl != null;
+    final liveStreamUrl = widget.liveStreamUrl;
+    final liveAvailable = liveStreamUrl != null;
     final showLiveBadge = viewState.isLive || (isReadyState && liveAvailable);
     final currentEpisode = widget.playerService.currentEpisode;
+    final isArchive = currentEpisode != null && !viewState.isLive;
     _shownDownload = null;
 
     final String modeKicker = viewState.isLive
         ? 'LIVE STREAM DECK'
-        : (currentEpisode != null ? 'ARCHIVE PLAYBACK' : 'BROADCAST DECK');
+        : (isArchive ? 'ARCHIVE PLAYBACK' : 'BROADCAST DECK');
 
     return Scaffold(
       body: SafeArea(
@@ -233,44 +235,68 @@ class _FullPlayerState extends State<FullPlayer> {
               ),
               child: Row(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.sm,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(AppRadii.sm),
-                      border: Border.all(color: AppColors.outline),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: viewState.isPlaying
-                                ? (viewState.isLive
-                                    ? AppColors.onAir
-                                    : AppColors.signal)
-                                : AppColors.textMuted,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          modeKicker,
-                          style: AppTypography.kicker(
-                            size: 10.5,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ],
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: isArchive && liveStreamUrl != null
+                          ? OutlinedButton.icon(
+                              onPressed: () => widget.playerService
+                                  .playLiveStream(liveStreamUrl),
+                              icon: const Icon(Icons.sensors_rounded, size: 18),
+                              label: const Text('Switch to live'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppColors.onAir,
+                                backgroundColor: AppColors.onAirSurface,
+                                side: const BorderSide(color: AppColors.onAir),
+                                shape: const StadiumBorder(),
+                                minimumSize: const Size(0, 36),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: AppSpacing.sm,
+                                ),
+                              ),
+                            )
+                          : Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.sm,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.surface,
+                                borderRadius:
+                                    BorderRadius.circular(AppRadii.sm),
+                                border: Border.all(color: AppColors.outline),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 6,
+                                    height: 6,
+                                    decoration: BoxDecoration(
+                                      color: viewState.isPlaying
+                                          ? (viewState.isLive
+                                              ? AppColors.onAir
+                                              : AppColors.signal)
+                                          : AppColors.textMuted,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      modeKicker,
+                                      style: AppTypography.kicker(
+                                        size: 10.5,
+                                        color: AppColors.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                     ),
                   ),
-                  const Spacer(),
-                  if (currentEpisode != null && !viewState.isLive) ...[
+                  if (isArchive) ...[
                     IconButton(
                       icon: Icon(
                         _isFavourite ? Icons.favorite : Icons.favorite_border,
@@ -317,6 +343,11 @@ class _FullPlayerState extends State<FullPlayer> {
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
+                                if (widget.playerService.hasError)
+                                  _PlaybackErrorBanner(
+                                    message: widget.playerService.error ??
+                                        'Playback stopped. Try again.',
+                                  ),
                                 PlayerHeroCover(
                                   scale: scale,
                                   isPlaying: viewState.isPlaying,
@@ -373,6 +404,45 @@ class _FullPlayerState extends State<FullPlayer> {
                     ),
                   );
                 },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PlaybackErrorBanner extends StatelessWidget {
+  const _PlaybackErrorBanner({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: AppSpacing.md),
+        padding: const EdgeInsets.all(AppSpacing.sm),
+        decoration: BoxDecoration(
+          color: AppColors.error.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(AppRadii.sm),
+          border: Border.all(color: AppColors.error.withValues(alpha: 0.4)),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.error_outline, color: AppColors.error, size: 20),
+            const SizedBox(width: AppSpacing.xs),
+            Flexible(
+              child: Text(
+                message,
+                style: Theme.of(context)
+                    .textTheme
+                    .bodyMedium
+                    ?.copyWith(color: AppColors.error),
               ),
             ),
           ],

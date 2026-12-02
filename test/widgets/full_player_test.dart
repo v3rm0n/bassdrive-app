@@ -2,6 +2,7 @@ import 'package:bassdrive_radio/models/episode.dart';
 import 'package:bassdrive_radio/services/audio_player_service.dart';
 import 'package:bassdrive_radio/services/download_service.dart';
 import 'package:bassdrive_radio/services/storage_service.dart';
+import 'package:bassdrive_radio/ui/theme/app_theme_tokens.dart';
 import 'package:bassdrive_radio/utils/theme.dart';
 import 'package:bassdrive_radio/widgets/full_player.dart';
 import 'package:flutter/material.dart';
@@ -12,6 +13,83 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     await StorageService().initialize();
+  });
+
+  testWidgets('Switch to live appears only during archive playback', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final player = _FakeAudioPlayerService();
+    const liveUrl = 'https://example.com/live';
+
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.darkTheme,
+      home: FullPlayer(
+        playerService: player,
+        storageService: StorageService(),
+        liveStreamUrl: liveUrl,
+      ),
+    ));
+
+    final switchToLive = find.text('Switch to live');
+    expect(switchToLive, findsNothing);
+    await player.playEpisode(_archiveEpisode);
+    await tester.pump();
+    expect(switchToLive, findsOneWidget);
+
+    await tester.tap(switchToLive);
+    await tester.pump();
+    expect(player.playLiveCalls, 1);
+    expect(player.lastLiveUrl, liveUrl);
+    expect(switchToLive, findsNothing);
+  });
+
+  testWidgets('Switch to live is hidden without a live URL', (tester) async {
+    final player = _FakeAudioPlayerService(
+      currentEpisode: _archiveEpisode,
+      state: PlayerState.paused,
+    );
+
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.darkTheme,
+      home: FullPlayer(
+        playerService: player,
+        storageService: StorageService(),
+        liveStreamUrl: null,
+      ),
+    ));
+
+    expect(find.text('Switch to live'), findsNothing);
+  });
+
+  testWidgets('FullPlayer shows and clears the playback error banner', (
+    tester,
+  ) async {
+    final player = _FakeAudioPlayerService(isLive: true);
+
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.darkTheme,
+      home: FullPlayer(
+        playerService: player,
+        storageService: StorageService(),
+        liveStreamUrl: 'https://example.com/live',
+      ),
+    ));
+
+    final errorIcon = find.byIcon(Icons.error_outline);
+    const message = 'The live stream disconnected.';
+    expect(errorIcon, findsNothing);
+    player.setError(message);
+    await tester.pump();
+    expect(find.text(message), findsOneWidget);
+    expect(tester.widget<Icon>(errorIcon).color, AppColors.error);
+
+    player.setError(null);
+    await tester.pump();
+    expect(find.text(message), findsNothing);
+    expect(errorIcon, findsNothing);
   });
 
   testWidgets('FullPlayer starts live stream from idle state', (tester) async {
@@ -424,6 +502,11 @@ class _FakeAudioPlayerService extends ChangeNotifier
 
   void setState(PlayerState state) {
     _state = state;
+    notifyListeners();
+  }
+
+  void setError(String? error) {
+    _error = error;
     notifyListeners();
   }
 

@@ -199,7 +199,6 @@ void main() {
   testWidgets('player', skip: !_enabled, (tester) async {
     await pumpApp(tester, _Player(isPlaying: true, currentEpisode: nowPlaying),
         desktop: false);
-    await tester.tap(find.text('Player'));
     await settle(tester);
     await capture('IMAGE4.PNG');
   });

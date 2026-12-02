@@ -21,7 +21,6 @@ import 'widgets/mini_player.dart';
 import 'screens/archive_screen.dart';
 import 'screens/downloads_screen.dart';
 import 'screens/favourites_screen.dart';
-import 'screens/live_stream_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -268,7 +267,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _navigateToPlayer() {
-    _selectTab(2); // Player is at index 2
+    _selectTab(0);
   }
 
   Widget _buildTabSlot({
@@ -347,16 +346,21 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final data = _apiResponse;
+    final hasActiveAudio =
+        _playerService.isLive || _playerService.currentEpisode != null;
+    final showMiniPlayer = hasActiveAudio && _currentIndex != 0;
+    final downloadsSupported = DownloadService.isSupported;
+
     final content = IndexedStack(
       index: _currentIndex,
       children: [
         _buildTabSlot(
           tabIndex: 0,
-          builder: () => data == null
+          builder: () => data == null && !hasActiveAudio
               ? _archiveStatus(context)
-              : LiveStreamScreen(
+              : FullPlayer(
                   playerService: _playerService,
-                  liveStreamUrl: data.live,
+                  liveStreamUrl: data?.live,
                   nowPlaying: _nowPlaying,
                   storageService: _storageService,
                 ),
@@ -374,15 +378,6 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         _buildTabSlot(
           tabIndex: 2,
-          builder: () => FullPlayer(
-            playerService: _playerService,
-            storageService: _storageService,
-            liveStreamUrl: data?.live,
-            nowPlaying: _nowPlaying,
-          ),
-        ),
-        _buildTabSlot(
-          tabIndex: 3,
           builder: () => data == null
               ? _archiveStatus(context)
               : FavouritesScreen(
@@ -392,14 +387,15 @@ class _HomeScreenState extends State<HomeScreen> {
                   onPlayEpisode: _navigateToPlayer,
                 ),
         ),
-        _buildTabSlot(
-          tabIndex: 4,
-          builder: () => DownloadsScreen(
-            playerService: _playerService,
-            storageService: _storageService,
-            onPlayEpisode: _navigateToPlayer,
+        if (downloadsSupported)
+          _buildTabSlot(
+            tabIndex: 3,
+            builder: () => DownloadsScreen(
+              playerService: _playerService,
+              storageService: _storageService,
+              onPlayEpisode: _navigateToPlayer,
+            ),
           ),
-        ),
       ],
     );
 
@@ -407,8 +403,9 @@ class _HomeScreenState extends State<HomeScreen> {
       const NavigationItem(
         icon: Icons.radio_outlined,
         selectedIcon: Icons.radio,
-        label: 'Live',
+        label: 'Radio',
         index: 0,
+        isProminent: true,
       ),
       const NavigationItem(
         icon: Icons.library_music_outlined,
@@ -417,31 +414,19 @@ class _HomeScreenState extends State<HomeScreen> {
         index: 1,
       ),
       const NavigationItem(
-        icon: Icons.play_circle_outline,
-        selectedIcon: Icons.play_circle_filled,
-        label: 'Player',
-        index: 2,
-        isProminent: true,
-      ),
-      const NavigationItem(
         icon: Icons.favorite_outline,
         selectedIcon: Icons.favorite,
         label: 'Favourites',
-        index: 3,
+        index: 2,
       ),
-      if (DownloadService.isSupported)
+      if (downloadsSupported)
         const NavigationItem(
           icon: Icons.download_outlined,
           selectedIcon: Icons.download,
           label: 'Downloads',
-          index: 4,
+          index: 3,
         ),
     ];
-
-    final hasActiveAudio =
-        _playerService.isLive || _playerService.currentEpisode != null;
-    final showMiniPlayer =
-        hasActiveAudio && _currentIndex != 0 && _currentIndex != 2;
 
     return AdaptiveNavigation(
       currentIndex: _currentIndex,
