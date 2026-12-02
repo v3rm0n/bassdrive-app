@@ -21,6 +21,17 @@ void main() {
       url: 'https://example.com/mix.mp3',
       encodedUrl: 'https://example.com/mix.mp3');
 
+  Future<void> saveProgress(Duration position, {bool isCompleted = false}) {
+    return StorageService().saveProgress(ListeningProgress(
+      episodeId: episode.id,
+      episodeName: episode.name,
+      showName: episode.show,
+      position: position,
+      lastPlayed: DateTime.now(),
+      isCompleted: isCompleted,
+    ));
+  }
+
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     await StorageService().initialize();
@@ -58,18 +69,46 @@ void main() {
       'offline playback restores the saved position without a network download',
       () async {
     const resume = Duration(minutes: 12);
-    await StorageService().saveProgress(ListeningProgress(
-      episodeId: episode.id,
-      episodeName: episode.name,
-      showName: episode.show,
-      position: resume,
-      lastPlayed: DateTime.now(),
-    ));
+    await saveProgress(resume);
     downloads.local.complete('/offline/mix.mp3');
     await service.playEpisode(episode);
     expect(backend.loaded, Uri.file('/offline/mix.mp3'));
     expect(backend.position, resume);
     expect(downloads.autoDownloads, isEmpty);
+  });
+
+  test('replay starts at zero when saved progress is completed', () async {
+    await saveProgress(const Duration(minutes: 59, seconds: 45),
+        isCompleted: true);
+    downloads.local.complete(null);
+
+    await service.playEpisode(episode);
+
+    expect(backend.position, Duration.zero);
+    expect(service.isPlaying, isTrue);
+  });
+
+  test('replay starts at zero when the episode is marked completed', () async {
+    await saveProgress(const Duration(minutes: 59, seconds: 45));
+    await StorageService().markEpisodeCompleted(episode.id);
+    downloads.local.complete(null);
+
+    await service.playEpisode(episode);
+
+    expect(backend.position, Duration.zero);
+    expect(service.isPlaying, isTrue);
+  });
+
+  test('replay uses an explicit start position for a completed episode',
+      () async {
+    const start = Duration(minutes: 4);
+    await saveProgress(const Duration(minutes: 59, seconds: 45),
+        isCompleted: true);
+    downloads.local.complete(null);
+
+    await service.playEpisode(episode, startPosition: start);
+
+    expect(backend.position, start);
   });
 
   test('a pending local lookup cannot replace a newer live selection',
@@ -91,7 +130,8 @@ void main() {
       'https://archives.bassdrivearchive.com/1%20-%20Monday/Show/mix.mp3',
     );
     expect(
-      AudioPlayerService.normalizeStreamUrl('https://bassdrive.radioca.st/stream'),
+      AudioPlayerService.normalizeStreamUrl(
+          'https://bassdrive.radioca.st/stream'),
       'https://bassdrive.radioca.st/stream',
     );
   });

@@ -202,8 +202,12 @@ class AudioPlayerService extends ChangeNotifier {
       String? localPath;
       if (episode != null) {
         localPath = await _downloadService.getLocalPath(episode.id);
-        startPosition ??=
-            (await _storageService.getProgress(episode.id))?.position;
+        if (startPosition == null) {
+          final progress = await _storageService.getProgress(episode.id);
+          startPosition = progress != null && !progress.isCompleted
+              ? progress.position
+              : Duration.zero;
+        }
       }
       if (request != _request) return;
       await _prepareArtwork();
