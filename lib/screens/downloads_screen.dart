@@ -23,6 +23,7 @@ class DownloadsScreen extends StatefulWidget {
 
 class _DownloadsScreenState extends State<DownloadsScreen> {
   final DownloadService _downloadService = DownloadService();
+  final Set<String> _deletingDownloads = {};
 
   @override
   void initState() {
@@ -77,35 +78,28 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   }
 
   Future<void> _deleteDownload(String episodeId, String episodeName) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete Download'),
-        content: Text('Delete "$episodeName" from downloads?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-            ),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed == true) {
+    // Remove the dismissed row while its file and metadata are being deleted.
+    if (!_deletingDownloads.add(episodeId)) return;
+    setState(() {});
+    var message = 'Could not delete "$episodeName"';
+    try {
       await _downloadService.deleteDownload(episodeId);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Download deleted')),
-        );
+      if (!_downloadService.downloadedEpisodes.containsKey(episodeId)) {
+        message = 'Deleted "$episodeName"';
       }
+    } catch (error) {
+      debugPrint('Error deleting download: $error');
     }
+
+    if (_downloadService.downloadedEpisodes.containsKey(episodeId) && mounted) {
+      // Let Dismissible leave the tree before restoring a failed deletion.
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    if (!mounted) return;
+    setState(() => _deletingDownloads.remove(episodeId));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
+    );
   }
 
   String _formatStorageSize(int bytes) {
@@ -121,6 +115,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final downloadedEpisodes = _downloadService.downloadedEpisodes.values
+        .where((episode) => !_deletingDownloads.contains(episode.episodeId))
         .toList()
       ..sort((a, b) => b.downloadedAt.compareTo(a.downloadedAt));
     final totalBytes = _downloadService.totalDownloadedBytes;
@@ -299,13 +294,10 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                             color: theme.colorScheme.onError,
                           ),
                         ),
-                        confirmDismiss: (_) async {
-                          await _deleteDownload(
-                            downloaded.episodeId,
-                            downloaded.episodeName,
-                          );
-                          return false;
-                        },
+                        onDismissed: (_) => _deleteDownload(
+                          downloaded.episodeId,
+                          downloaded.episodeName,
+                        ),
                         child: EpisodeListItem(
                           key: ValueKey(episode.id),
                           episode: episode,

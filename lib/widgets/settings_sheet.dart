@@ -1,0 +1,126 @@
+import 'package:flutter/material.dart';
+
+import '../screens/listening_stats_screen.dart';
+import '../services/download_service.dart';
+import '../services/storage_service.dart';
+import '../ui/theme/app_theme_tokens.dart';
+
+Future<void> showSettingsSheet(
+  BuildContext context, {
+  required StorageService storageService,
+}) async {
+  final openStats = await showModalBottomSheet<bool>(
+    context: context,
+    backgroundColor: AppColors.surface,
+    showDragHandle: true,
+    useSafeArea: true,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadii.xl)),
+    ),
+    builder: (context) => SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.only(bottom: AppSpacing.md),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                0,
+                AppSpacing.md,
+                AppSpacing.sm,
+              ),
+              child: Text('Settings', style: AppTypography.display(size: 28)),
+            ),
+            if (DownloadService.isSupported)
+              ValueListenableBuilder<bool>(
+                valueListenable: storageService.autoDownloadListenable,
+                builder: (context, enabled, _) => SwitchListTile(
+                  title: const Text('Auto-cache played episodes'),
+                  value: enabled,
+                  onChanged: storageService.setAutoDownloadEnabled,
+                  activeThumbColor: AppColors.onSignal,
+                  activeTrackColor: AppColors.signal,
+                ),
+              ),
+            ListTile(
+              leading: const Icon(Icons.bar_chart),
+              title: const Text('Listening stats'),
+              onTap: () => Navigator.pop(context, true),
+            ),
+            const Divider(color: AppColors.outline),
+            ListTile(
+              leading: const Icon(Icons.history),
+              title: const Text('Clear listening progress'),
+              onTap: () => _confirmReset(
+                context,
+                title: 'Clear listening progress?',
+                message:
+                    'Remove all saved playback positions and completion history?',
+                action: storageService.clearAllProgress,
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.delete_outline),
+              title: const Text('Clear all app state'),
+              iconColor: AppColors.error,
+              textColor: AppColors.error,
+              onTap: () => _confirmReset(
+                context,
+                title: 'Clear all app state?',
+                message:
+                    'Clear saved settings, favourites, listening history, and '
+                    'the download list? Downloaded audio files stay on this device.',
+                action: storageService.clearAllAppState,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  if (openStats == true && context.mounted) {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) =>
+            ListeningStatsScreen(storageService: storageService),
+      ),
+    );
+  }
+}
+
+Future<void> _confirmReset(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required Future<void> Function() action,
+}) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(title),
+      content: Text(message),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, true),
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColors.error,
+            foregroundColor: AppColors.onSignal,
+          ),
+          child: const Text('Clear'),
+        ),
+      ],
+    ),
+  );
+
+  if (confirmed == true) {
+    await action();
+  }
+}

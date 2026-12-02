@@ -1,4 +1,6 @@
 import 'package:bassdrive_radio/models/episode.dart';
+import 'package:bassdrive_radio/models/listening_progress.dart';
+import 'package:bassdrive_radio/screens/listening_stats_screen.dart';
 import 'package:bassdrive_radio/services/audio_player_service.dart';
 import 'package:bassdrive_radio/services/download_service.dart';
 import 'package:bassdrive_radio/services/storage_service.dart';
@@ -13,6 +15,85 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     await StorageService().initialize();
+  });
+
+  testWidgets('Settings changes auto-caching and confirms app state reset', (
+    tester,
+  ) async {
+    final storage = StorageService();
+    await storage.addToFavourites(_archiveEpisode.id);
+    await _pumpDownloadPlayer(
+      tester,
+      _FakeAudioPlayerService(),
+      _FakeDownloadService(),
+    );
+
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Settings'), findsOneWidget);
+
+    final autoCache = find.widgetWithText(
+      SwitchListTile,
+      'Auto-cache played episodes',
+    );
+    expect(tester.widget<SwitchListTile>(autoCache).value, isFalse);
+    await tester.tap(autoCache);
+    await tester.pumpAndSettle();
+    expect(storage.autoDownloadEnabled, isTrue);
+    expect(tester.widget<SwitchListTile>(autoCache).value, isTrue);
+
+    final reset = find.text('Clear all app state');
+    await tester.tap(reset);
+    await tester.pumpAndSettle();
+    expect(find.text('Clear all app state?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(storage.isFavouriteSync(_archiveEpisode.id), isTrue);
+    expect(storage.autoDownloadEnabled, isTrue);
+
+    await tester.tap(reset);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clear'));
+    await tester.pumpAndSettle();
+    expect(storage.isFavouriteSync(_archiveEpisode.id), isFalse);
+    expect(storage.autoDownloadEnabled, isFalse);
+    expect(tester.widget<SwitchListTile>(autoCache).value, isFalse);
+  });
+
+  testWidgets('Settings clears progress and links to listening stats', (
+    tester,
+  ) async {
+    final storage = StorageService();
+    await storage.addToFavourites(_archiveEpisode.id);
+    await storage.saveProgress(
+      ListeningProgress(
+        episodeId: _archiveEpisode.id,
+        episodeName: _archiveEpisode.name,
+        showName: _archiveEpisode.show,
+        position: const Duration(minutes: 5),
+        lastPlayed: DateTime(2026, 12, 2),
+      ),
+    );
+    await _pumpDownloadPlayer(
+      tester,
+      _FakeAudioPlayerService(),
+      _FakeDownloadService(),
+    );
+
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clear listening progress'));
+    await tester.pumpAndSettle();
+    expect(await storage.getProgress(_archiveEpisode.id), isNotNull);
+    await tester.tap(find.text('Clear'));
+    await tester.pumpAndSettle();
+    expect(await storage.getProgress(_archiveEpisode.id), isNull);
+    expect(storage.isFavouriteSync(_archiveEpisode.id), isTrue);
+
+    await tester.tap(find.text('Listening stats'));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.byType(ListeningStatsScreen), findsOneWidget);
   });
 
   testWidgets('Switch to live appears only during archive playback', (

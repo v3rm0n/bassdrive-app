@@ -7,6 +7,7 @@ import '../services/download_service.dart';
 import '../services/storage_service.dart';
 import '../ui/player/player_primitives.dart';
 import '../ui/theme/app_theme_tokens.dart';
+import 'settings_sheet.dart';
 
 class FullPlayer extends StatefulWidget {
   final AudioPlayerService playerService;
@@ -316,6 +317,14 @@ class _FullPlayerState extends State<FullPlayer> {
                     icon: const Icon(Icons.bar_chart),
                     onPressed: _showStats,
                     tooltip: 'Listening stats',
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.settings_outlined),
+                    onPressed: () => showSettingsSheet(
+                      context,
+                      storageService: widget.storageService,
+                    ),
+                    tooltip: 'Settings',
                   ),
                 ],
               ),

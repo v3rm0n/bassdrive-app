@@ -175,9 +175,9 @@ final downloads = DownloadService();
 - Ongoing auto-downloads are canceled when a new episode begins
 - Download files are written under app documents directory `/downloads`
 
-### Developer Menu
-- Hidden by long-pressing the live radio tile
-- `Clear All App State` clears SharedPreferences state
+### Settings
+- Open Settings from the Radio deck action bar
+- Manage auto-caching, open listening statistics, or reset listening progress or saved app state
 
 ### Theme
 - Dark theme only

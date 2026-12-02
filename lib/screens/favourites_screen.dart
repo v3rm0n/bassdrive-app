@@ -240,11 +240,6 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
                 ),
               ),
             ),
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Refresh favourites',
-            onPressed: _loadFavourites,
-          ),
         ],
       ),
       body: _isLoading
@@ -381,6 +376,7 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
                           : RefreshIndicator(
                               onRefresh: _loadFavourites,
                               child: ListView.builder(
+                                physics: const AlwaysScrollableScrollPhysics(),
                                 padding: const EdgeInsets.only(bottom: 16),
                                 itemCount: _filteredEpisodes.length,
                                 itemBuilder: (context, index) {

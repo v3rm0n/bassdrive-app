@@ -118,11 +118,6 @@ class _ListeningStatsScreenState extends State<ListeningStatsScreen> {
             title: const Text('Listening stats'),
             actions: [
               IconButton(
-                icon: const Icon(Icons.refresh),
-                tooltip: 'Refresh statistics',
-                onPressed: _loadStats,
-              ),
-              IconButton(
                 icon: const Icon(Icons.delete_outline),
                 onPressed: _resetStats,
                 tooltip: 'Reset statistics',
@@ -138,6 +133,7 @@ class _ListeningStatsScreenState extends State<ListeningStatsScreen> {
               : RefreshIndicator(
                   onRefresh: _loadStats,
                   child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
                     children: [
                       Container(
