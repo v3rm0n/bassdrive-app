@@ -61,6 +61,20 @@
       background-color: #15111F;
     }
 
+    /* Real opaque fixed strip at the top edge so iOS 26 WebKit's status-bar
+       color sampler picks up solid #15111F instead of blurring canvas pixels. */
+    #status-bar-cap {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 8px;
+      background-color: #15111F;
+      pointer-events: none;
+      z-index: 1;
+    }
+
     #safe-area-probe {
       position: fixed;
       top: 0;
@@ -131,6 +145,7 @@
 </head>
 <body>
   <div id="app-host"></div>
+  <div id="status-bar-cap" aria-hidden="true"></div>
   <div id="safe-area-probe" aria-hidden="true"></div>
   <div id="splash" aria-label="Loading Bassdrive Radio">
     <svg class="splash-cone" viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -216,6 +231,10 @@
           window.__bassdriveStandaloneHost = host;
           host.style.display = 'block';
         }
+        var cap = document.getElementById('status-bar-cap');
+        if (cap) {
+          cap.style.display = 'block';
+        }
 
         var wPx = targetWidth + 'px';
         var hPx = targetHeight + 'px';
@@ -246,8 +265,11 @@
           left = parseFloat(style.paddingLeft) || 0;
         }
 
-        // Fallback for Face ID iPhones in standalone PWA mode if WebKit
-        // temporarily reports 0px before viewport-fit=cover settles.
+        // Fallback + iOS 26 Liquid Glass status-bar blur clearance for Face ID
+        // iPhones in standalone PWA mode. iOS 26 applies a top-edge progressive
+        // blur extending ~20-30pt below env(safe-area-inset-top) under
+        // black-translucent, which blurs AppBar titles and top badges unless
+        // top padding clears the blur tail.
         if (isIosDevice() && isStandalonePwa()) {
           var sw = window.screen ? window.screen.width : 0;
           var sh = window.screen ? window.screen.height : 0;
@@ -259,8 +281,11 @@
             if (bottom === 0) {
               bottom = isPortrait ? 34 : 21;
             }
-            if (top === 0 && isPortrait) {
-              top = maxDim >= 852 ? 59 : 47;
+            if (isPortrait) {
+              if (top === 0) {
+                top = maxDim >= 852 ? 59 : 47;
+              }
+              top += 20;
             }
           }
         }
