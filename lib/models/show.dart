@@ -21,20 +21,22 @@ class Show {
     return true;
   }
 
-  factory Show.fromJson(Map<String, dynamic> json) {
+  factory Show.fromJson(Map<String, dynamic> json, {bool normalize = true}) {
     final episodesList = (json['episodes'] as List)
         .map((e) => Episode.fromJson(e as Map<String, dynamic>))
-        .where((episode) => _isAudioUrl(episode.encodedUrl))
         .toList();
 
-    episodesList.sort((a, b) {
-      final dateA = a.date;
-      final dateB = b.date;
-      if (dateA != null && dateB != null) {
-        return dateB.compareTo(dateA);
-      }
-      return b.name.compareTo(a.name);
-    });
+    if (normalize) {
+      episodesList.removeWhere((episode) => !_isAudioUrl(episode.encodedUrl));
+      episodesList.sort((a, b) {
+        final dateA = a.date;
+        final dateB = b.date;
+        if (dateA != null && dateB != null) {
+          return dateB.compareTo(dateA);
+        }
+        return b.name.compareTo(a.name);
+      });
+    }
 
     return Show(name: json['name'] as String, episodes: episodesList);
   }

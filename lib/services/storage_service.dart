@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../models/api_response.dart';
 import '../models/listening_progress.dart';
 
 class StorageService {
@@ -10,6 +11,7 @@ class StorageService {
   static const String _liveStreamTimeKey = 'live_stream_listening_time';
   static const String _archivesTimeKey = 'archives_listening_time';
   static const String _autoDownloadEnabledKey = 'auto_download_enabled';
+  static const String _archiveCacheKey = 'cached_archive_response';
 
   static final StorageService _instance = StorageService._internal();
   factory StorageService() => _instance;
@@ -43,6 +45,25 @@ class StorageService {
     await _prefs!.setBool(_autoDownloadEnabledKey, enabled);
     _autoDownloadEnabled.value =
         _prefs!.getBool(_autoDownloadEnabledKey) ?? false;
+  }
+
+  Future<void> saveCachedArchive(ApiResponse response) async {
+    if (_prefs == null) await initialize();
+
+    await _prefs!.setString(_archiveCacheKey, jsonEncode(response.toJson()));
+  }
+
+  Future<ApiResponse?> getCachedArchive() async {
+    try {
+      if (_prefs == null) await initialize();
+
+      final cached = _prefs!.getString(_archiveCacheKey);
+      if (cached == null) return null;
+
+      return ApiResponse.fromJson(jsonDecode(cached) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    }
   }
 
   Set<String> _ensureFavouritesCache() {

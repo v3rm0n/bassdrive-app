@@ -7,7 +7,11 @@ class ApiResponse {
 
   ApiResponse({required this.live, required this.archive, this.updated});
 
-  factory ApiResponse.fromJson(Map<String, dynamic> json) {
+  /// Restores saved order unless decoding a raw network response.
+  factory ApiResponse.fromJson(
+    Map<String, dynamic> json, {
+    bool normalizeArchive = false,
+  }) {
     final archiveData = json['archive'] as Map<String, dynamic>;
     final archiveMap = <String, ArchiveDay>{};
 
@@ -21,13 +25,15 @@ class ApiResponse {
       'Sunday',
     ];
 
-    for (final day in dayOrder) {
-      if (archiveData.containsKey(day)) {
-        archiveMap[day] = ArchiveDay.fromJson(
-          day,
-          archiveData[day] as Map<String, dynamic>,
-        );
-      }
+    final days = normalizeArchive
+        ? dayOrder.where(archiveData.containsKey)
+        : archiveData.keys;
+    for (final day in days) {
+      archiveMap[day] = ArchiveDay.fromJson(
+        day,
+        archiveData[day] as Map<String, dynamic>,
+        normalize: normalizeArchive,
+      );
     }
 
     DateTime? updated;

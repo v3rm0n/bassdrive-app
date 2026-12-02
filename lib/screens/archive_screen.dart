@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/archive_day.dart';
 import '../models/show.dart';
@@ -12,12 +13,14 @@ class ArchiveScreen extends StatefulWidget {
   final AudioPlayerService playerService;
   final StorageService storageService;
   final VoidCallback? onPlayEpisode;
+  final Future<void> Function()? onRefresh;
   const ArchiveScreen({
     super.key,
     required this.archive,
     required this.playerService,
     required this.storageService,
     this.onPlayEpisode,
+    this.onRefresh,
   });
 
   @override
@@ -25,7 +28,7 @@ class ArchiveScreen extends StatefulWidget {
 }
 
 class _ArchiveScreenState extends State<ArchiveScreen>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   static const _weekdays = [
     'Monday',
     'Tuesday',
@@ -44,14 +47,30 @@ class _ArchiveScreenState extends State<ArchiveScreen>
   @override
   void initState() {
     super.initState();
-    // Open on today's shows: the archive is organised by the weekday they air.
+    _tabController = _createTabController(widget.archive.keys.toList());
+  }
+
+  @override
+  void didUpdateWidget(ArchiveScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final oldDays = oldWidget.archive.keys.toList();
     final days = widget.archive.keys.toList();
+    if (listEquals(oldDays, days)) return;
+
+    final selectedDay = oldDays.isEmpty ? null : oldDays[_tabController.index];
+    _tabController.dispose();
+    _tabController = _createTabController(days, selectedDay: selectedDay);
+  }
+
+  TabController _createTabController(List<String> days, {String? selectedDay}) {
     final today = _weekdays[DateTime.now().weekday - 1];
-    final todayIndex = days.indexOf(today);
-    _tabController = TabController(
-      length: widget.archive.length,
+    final selectedIndex = selectedDay == null ? -1 : days.indexOf(selectedDay);
+    final initialIndex =
+        selectedIndex < 0 ? days.indexOf(today) : selectedIndex;
+    return TabController(
+      length: days.length,
       vsync: this,
-      initialIndex: todayIndex < 0 ? 0 : todayIndex,
+      initialIndex: initialIndex < 0 ? 0 : initialIndex,
     );
   }
 
@@ -86,21 +105,10 @@ class _ArchiveScreenState extends State<ArchiveScreen>
     return results;
   }
 
-  List<Show> _filterShows(List<Show> shows) {
-    if (_searchQuery.isEmpty) return shows;
-    return shows
-        .where(
-          (show) =>
-              show.name.toLowerCase().contains(_searchQuery.toLowerCase()),
-        )
-        .toList();
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final days = widget.archive.keys.toList();
-    final filteredResults = _isSearching ? _getAllFilteredShows() : null;
 
     return Scaffold(
       appBar: AppBar(
@@ -128,7 +136,7 @@ class _ArchiveScreenState extends State<ArchiveScreen>
             ),
           ),
         ],
-        bottom: _isSearching
+        bottom: _isSearching || days.isEmpty
             ? null
             : TabBar(
                 controller: _tabController,
@@ -183,94 +191,112 @@ class _ArchiveScreenState extends State<ArchiveScreen>
             ),
           ),
           Expanded(
-            child: _isSearching && filteredResults != null
-                ? _buildSearchResults(filteredResults, theme)
-                : TabBarView(
-                    controller: _tabController,
-                    children: days.map((day) {
-                      final archiveDay = widget.archive[day]!;
-                      final filteredShows = _filterShows(
-                        archiveDay.shows,
-                      );
-
-                      if (filteredShows.isEmpty) {
-                        return Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                'No shows on $day',
-                                style: theme.textTheme.bodyLarge,
-                              ),
-                            ],
-                          ),
-                        );
-                      }
-
-                      return Column(
-                        children: [
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: AppSpacing.md,
-                              vertical: 8,
-                            ),
-                            decoration: const BoxDecoration(
-                              color: AppColors.surface,
-                              border: Border(
-                                bottom: BorderSide(color: AppColors.outline),
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  '${day.toUpperCase()} SCHEDULE',
-                                  style: AppTypography.kicker(
-                                    size: 10.5,
-                                    color: AppColors.signal,
-                                  ),
-                                ),
-                                Text(
-                                  '${filteredShows.length} ${filteredShows.length == 1 ? 'SHOW' : 'SHOWS'}',
-                                  style: AppTypography.kicker(
-                                    size: 10.5,
-                                    color: AppColors.textMuted,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Expanded(
-                            child: ListView.builder(
-                              padding: const EdgeInsets.only(bottom: 16),
-                              itemCount: filteredShows.length,
-                              itemBuilder: (context, index) {
-                                final show = filteredShows[index];
-                                return ShowListItem(
-                                  show: show,
-                                  onTap: () {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (context) => ShowDetailScreen(
-                                          show: show,
-                                          playerService: widget.playerService,
-                                          storageService: widget.storageService,
-                                          onPlayEpisode: widget.onPlayEpisode,
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                );
-                              },
-                            ),
-                          ),
-                        ],
-                      );
-                    }).toList(),
-                  ),
+            child: _isSearching
+                ? _buildSearchResults(_getAllFilteredShows(), theme)
+                : _buildSchedule(days, theme),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSchedule(List<String> days, ThemeData theme) {
+    if (days.isEmpty) return _buildEmptyArchive('No shows available', theme);
+
+    return TabBarView(
+      key: ObjectKey(_tabController),
+      controller: _tabController,
+      children: [for (final day in days) _buildDay(day, theme)],
+    );
+  }
+
+  Widget _buildDay(String day, ThemeData theme) {
+    final shows = widget.archive[day]!.shows;
+    if (shows.isEmpty) return _buildEmptyArchive('No shows on $day', theme);
+
+    return Column(
+      children: [
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: 8,
+          ),
+          decoration: const BoxDecoration(
+            color: AppColors.surface,
+            border: Border(
+              bottom: BorderSide(color: AppColors.outline),
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                '${day.toUpperCase()} SCHEDULE',
+                style: AppTypography.kicker(
+                  size: 10.5,
+                  color: AppColors.signal,
+                ),
+              ),
+              Text(
+                '${shows.length} ${shows.length == 1 ? 'SHOW' : 'SHOWS'}',
+                style: AppTypography.kicker(
+                  size: 10.5,
+                  color: AppColors.textMuted,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: _withRefresh(ListView.builder(
+            physics: widget.onRefresh == null
+                ? null
+                : const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.only(bottom: 16),
+            itemCount: shows.length,
+            itemBuilder: (context, index) {
+              final show = shows[index];
+              return ShowListItem(
+                show: show,
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => ShowDetailScreen(
+                        show: show,
+                        playerService: widget.playerService,
+                        storageService: widget.storageService,
+                        onPlayEpisode: widget.onPlayEpisode,
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          )),
+        ),
+      ],
+    );
+  }
+
+  Widget _withRefresh(Widget child) {
+    final onRefresh = widget.onRefresh;
+    if (onRefresh == null) return child;
+    return RefreshIndicator(onRefresh: onRefresh, child: child);
+  }
+
+  Widget _buildEmptyArchive(String message, ThemeData theme) {
+    final content = Center(
+      child: Text(message, style: theme.textTheme.bodyLarge),
+    );
+    if (widget.onRefresh == null) return content;
+
+    return _withRefresh(
+      CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverFillRemaining(hasScrollBody: false, child: content),
         ],
       ),
     );

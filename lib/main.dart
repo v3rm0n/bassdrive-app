@@ -104,6 +104,8 @@ class _HomeScreenState extends State<HomeScreen> {
   final Set<int> _visitedTabs = {0};
   ApiResponse? _apiResponse;
   bool _isLoading = true;
+  int _archiveRequestId = 0;
+  int _lastAppliedArchiveRequestId = 0;
   String? _nowPlaying;
   Timer? _nowPlayingTimer;
   bool _fetchingNowPlaying = false;
@@ -218,31 +220,57 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _loadData() async {
-    try {
-      setState(() {
-        _isLoading = true;
-      });
+    setState(() => _isLoading = _apiResponse == null);
 
-      final response = await _apiService.fetchArchive();
-      if (!mounted) return;
-
+    final cached = await _storageService.getCachedArchive();
+    if (!mounted) return;
+    if (cached != null && _apiResponse == null) {
       setState(() {
-        _apiResponse = response;
-        _isLoading = false;
-      });
-      if (_nowPlayingTimer == null) {
-        unawaited(_refreshNowPlaying());
-        _nowPlayingTimer = Timer.periodic(
-          const Duration(minutes: 2),
-          (_) => unawaited(_refreshNowPlaying()),
-        );
-      }
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
+        _apiResponse = cached;
         _isLoading = false;
       });
     }
+
+    await _fetchArchive();
+  }
+
+  Future<void> _refreshArchive() => _fetchArchive(showRefreshError: true);
+
+  Future<void> _fetchArchive({bool showRefreshError = false}) async {
+    // A slow startup fetch must not overwrite a successful pull-to-refresh.
+    final requestId = ++_archiveRequestId;
+    final ApiResponse response;
+    try {
+      response = await _apiService.fetchArchive();
+    } catch (_) {
+      if (!mounted || requestId != _archiveRequestId) return;
+      if (_apiResponse == null) {
+        setState(() => _isLoading = false);
+      } else if (showRefreshError) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not refresh archive. Showing saved copy.'),
+          ),
+        );
+      }
+      return;
+    }
+
+    if (!mounted || requestId < _lastAppliedArchiveRequestId) return;
+    _lastAppliedArchiveRequestId = requestId;
+    setState(() {
+      _apiResponse = response;
+      _isLoading = false;
+    });
+    unawaited(
+        _storageService.saveCachedArchive(response).catchError((Object error) {
+      debugPrint('Error saving archive cache: $error');
+    }));
+    unawaited(_refreshNowPlaying());
+    _nowPlayingTimer ??= Timer.periodic(
+      const Duration(minutes: 2),
+      (_) => unawaited(_refreshNowPlaying()),
+    );
   }
 
   Future<void> _refreshNowPlaying() async {
@@ -374,6 +402,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   playerService: _playerService,
                   storageService: _storageService,
                   onPlayEpisode: _navigateToPlayer,
+                  onRefresh: _refreshArchive,
                 ),
         ),
         _buildTabSlot(

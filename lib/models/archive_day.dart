@@ -6,12 +6,19 @@ class ArchiveDay {
 
   ArchiveDay({required this.day, required this.shows});
 
-  factory ArchiveDay.fromJson(String day, Map<String, dynamic> json) {
+  factory ArchiveDay.fromJson(
+    String day,
+    Map<String, dynamic> json, {
+    bool normalize = false,
+  }) {
     final showsList = (json['shows'] as List)
-        .map((s) => Show.fromJson(s as Map<String, dynamic>))
+        .map((s) =>
+            Show.fromJson(s as Map<String, dynamic>, normalize: normalize))
         .toList();
 
-    showsList.sort((a, b) => a.name.compareTo(b.name));
+    if (normalize) {
+      showsList.sort((a, b) => a.name.compareTo(b.name));
+    }
 
     return ArchiveDay(day: day, shows: showsList);
   }

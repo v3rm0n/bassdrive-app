@@ -142,6 +142,102 @@ void main() {
         find.text('Worldwide drum & bass, around the clock'), findsOneWidget);
   });
 
+  testWidgets('Offline startup shows saved Archive and Favourites', (
+    tester,
+  ) async {
+    final api = _FailingApiService();
+    final storage = StorageService();
+    final cached = _archiveResponse({'Monday': 'Saved show'});
+    final episode = cached.archive['Monday']!.shows.single.episodes.single;
+    await storage.saveCachedArchive(cached);
+    await storage.addToFavourites(episode.id);
+
+    await tester.pumpWidget(_archiveTestApp(api));
+    await tester.pumpAndSettle();
+    expect(api.fetchCallCount, 1);
+    expect(find.text("Can't reach Bassdrive"), findsNothing);
+
+    await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    expect(find.text('Saved show'), findsOneWidget);
+
+    await tester.tap(find.text('Favourites'));
+    await tester.pumpAndSettle();
+    expect(find.text(episode.title), findsOneWidget);
+    expect(find.text("Can't reach Bassdrive"), findsNothing);
+  });
+
+  testWidgets('Startup shows the cache while fetching and saves fresh data', (
+    tester,
+  ) async {
+    final api = _PendingApiService();
+    final storage = StorageService();
+    await storage.saveCachedArchive(
+      _archiveResponse({'Monday': 'Saved Monday', 'Friday': 'Saved Friday'}),
+    );
+
+    await tester.pumpWidget(_archiveTestApp(api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Fri'));
+    await tester.pumpAndSettle();
+    expect(find.text('Saved Friday'), findsOneWidget);
+
+    final fresh = _archiveResponse({
+      'Friday': 'Fresh Friday',
+      'Monday': 'Fresh Monday',
+    });
+    api._completer.complete(fresh);
+    await tester.pumpAndSettle();
+    expect(find.text('Fresh Friday'), findsOneWidget);
+    expect(find.text('Saved Friday'), findsNothing);
+    await (await SharedPreferences.getInstance()).reload();
+    final saved = await storage.getCachedArchive();
+    expect(saved?.toJson(), fresh.toJson());
+    expect(saved?.days, fresh.days);
+  });
+
+  testWidgets('Archive pull-to-refresh handles empty days and failed fetches', (
+    tester,
+  ) async {
+    final initial = _archiveResponse({'Friday': null});
+    final refreshed = _archiveResponse({
+      'Monday': 'New Monday',
+      'Friday': 'New Friday',
+    });
+    final api = _RefreshApiService(initial, refreshed);
+    await tester.pumpWidget(_archiveTestApp(api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    expect(find.text('No shows on Friday'), findsOneWidget);
+    expect(api.fetchCallCount, 1);
+
+    await tester.drag(find.byType(RefreshIndicator), const Offset(0, 320));
+    await tester.pumpAndSettle();
+    expect(api.fetchCallCount, 2);
+    expect(api.nowPlayingCallCount, 2);
+    expect(find.text('New Friday'), findsOneWidget);
+    expect(
+      (await StorageService().getCachedArchive())?.toJson(),
+      refreshed.toJson(),
+    );
+
+    await tester.drag(find.byType(RefreshIndicator), const Offset(0, 320));
+    await tester.pumpAndSettle();
+    expect(api.fetchCallCount, 3);
+    expect(find.text('New Friday'), findsOneWidget);
+    expect(
+      find.text('Could not refresh archive. Showing saved copy.'),
+      findsOneWidget,
+    );
+    expect(
+      (await StorageService().getCachedArchive())?.toJson(),
+      refreshed.toJson(),
+    );
+  });
+
   testWidgets(
       'selecting an episode in the archive opens its player and reopens it without restarting',
       (tester) async {
@@ -522,6 +618,67 @@ void main() {
     await tester.pump();
     expect(selectedIndex, 3);
   });
+}
+
+Widget _archiveTestApp(ApiService api) => MaterialApp(
+      theme: AppTheme.darkTheme,
+      home: HomeScreen(
+        apiService: api,
+        playerService: _FakeAudioPlayerService(),
+        storageService: StorageService(),
+      ),
+    );
+
+ApiResponse _archiveResponse(Map<String, String?> showsByDay) => ApiResponse(
+      live: 'https://example.com/live',
+      updated: DateTime.utc(2026, 3, 19),
+      archive: {
+        for (final MapEntry(key: day, value: showName) in showsByDay.entries)
+          day: ArchiveDay(
+            day: day,
+            shows: [
+              if (showName != null)
+                Show(
+                  name: showName,
+                  episodes: [
+                    Episode(
+                      name: '$showName mix',
+                      show: showName,
+                      url: 'https://example.com/$day.mp3',
+                      encodedUrl: 'https://example.com/$day.mp3',
+                    ),
+                  ],
+                ),
+            ],
+          ),
+      },
+    );
+
+class _RefreshApiService extends ApiService {
+  _RefreshApiService(this.initial, this.refreshed);
+
+  final ApiResponse initial;
+  final ApiResponse refreshed;
+  int fetchCallCount = 0;
+  int nowPlayingCallCount = 0;
+
+  @override
+  Future<ApiResponse> fetchArchive() async {
+    switch (++fetchCallCount) {
+      case 1:
+        return initial;
+      case 2:
+        return refreshed;
+      default:
+        throw Exception('backend unreachable');
+    }
+  }
+
+  @override
+  Future<String?> fetchNowPlaying() async {
+    nowPlayingCallCount++;
+    return null;
+  }
 }
 
 class _PendingApiService extends ApiService {

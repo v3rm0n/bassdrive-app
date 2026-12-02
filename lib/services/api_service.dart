@@ -35,7 +35,10 @@ class ApiService {
       final response = await _dio.get(_baseUrl);
 
       if (response.statusCode == 200) {
-        return ApiResponse.fromJson(response.data as Map<String, dynamic>);
+        return ApiResponse.fromJson(
+          response.data as Map<String, dynamic>,
+          normalizeArchive: true,
+        );
       } else {
         throw Exception('Failed to load archive: ${response.statusCode}');
       }
