@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../services/storage_service.dart';
 import '../ui/theme/app_theme_tokens.dart';
 import '../widgets/readable_width.dart';
-import '../services/storage_service.dart';
+import '../widgets/show_list_item.dart';
 
 class ListeningStatsScreen extends StatefulWidget {
   final StorageService storageService;
@@ -19,6 +20,9 @@ class ListeningStatsScreen extends StatefulWidget {
 class _ListeningStatsScreenState extends State<ListeningStatsScreen> {
   Duration _liveStreamTime = Duration.zero;
   Duration _archivesTime = Duration.zero;
+  int _completedCount = 0;
+  int _inProgressCount = 0;
+  List<_ShowActivity> _topShows = [];
   bool _isLoading = true;
 
   @override
@@ -31,11 +35,41 @@ class _ListeningStatsScreenState extends State<ListeningStatsScreen> {
     final liveStreamTime =
         await widget.storageService.getLiveStreamListeningTime();
     final archivesTime = await widget.storageService.getArchivesListeningTime();
+    final allProgress = await widget.storageService.getAllProgress();
+    final completed =
+        (await widget.storageService.getCompletedEpisodes()).toSet();
+    final shows = <String, _ShowActivity>{};
+    var inProgressCount = 0;
+
+    for (final progress in allProgress.values) {
+      if (progress.isCompleted) completed.add(progress.episodeId);
+      final isCompleted = completed.contains(progress.episodeId);
+      if (!isCompleted && progress.position > Duration.zero) inProgressCount++;
+
+      final showName = progress.showName.trim();
+      if (showName.isEmpty) continue;
+
+      final show = shows.putIfAbsent(showName, () => _ShowActivity(showName));
+      show.playedCount++;
+      if (isCompleted) show.completedCount++;
+    }
+
+    final rankedShows = shows.values.toList()
+      ..sort((a, b) {
+        final byPlayed = b.playedCount.compareTo(a.playedCount);
+        if (byPlayed != 0) return byPlayed;
+        final byCompleted = b.completedCount.compareTo(a.completedCount);
+        if (byCompleted != 0) return byCompleted;
+        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
 
     if (mounted) {
       setState(() {
         _liveStreamTime = liveStreamTime;
         _archivesTime = archivesTime;
+        _completedCount = completed.length;
+        _inProgressCount = inProgressCount;
+        _topShows = rankedShows.take(5).toList();
         _isLoading = false;
       });
     }
@@ -45,9 +79,9 @@ class _ListeningStatsScreenState extends State<ListeningStatsScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Reset listening stats?'),
+        title: const Text('Reset listening time?'),
         content: const Text(
-          'Are you sure you want to reset all listening statistics? This action cannot be undone.',
+          'This clears the time listened to live and archived audio.',
         ),
         actions: [
           TextButton(
@@ -70,7 +104,7 @@ class _ListeningStatsScreenState extends State<ListeningStatsScreen> {
       await _loadStats();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Statistics reset successfully')),
+          const SnackBar(content: Text('Listening time reset')),
         );
       }
     }
@@ -212,6 +246,34 @@ class _ListeningStatsScreenState extends State<ListeningStatsScreen> {
                       ),
                       const SizedBox(height: AppSpacing.lg),
                       Text(
+                        'ARCHIVE ACTIVITY',
+                        style: AppTypography.kicker(color: AppColors.signal),
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: _ArchiveActivityTile(
+                              label: 'COMPLETED',
+                              count: _completedCount,
+                              description: 'episodes finished',
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: _ArchiveActivityTile(
+                              label: 'IN PROGRESS',
+                              count: _inProgressCount,
+                              description: 'episodes started',
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      _TopShowsCard(shows: _topShows),
+                      const SizedBox(height: AppSpacing.lg),
+                      Text(
                         'Time counts while audio plays and is stored only on this device.',
                         style: theme.textTheme.bodySmall,
                       ),
@@ -289,6 +351,118 @@ class _ListeningStatsScreenState extends State<ListeningStatsScreen> {
               style: theme.textTheme.labelMedium?.copyWith(color: color),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ShowActivity {
+  _ShowActivity(this.name);
+
+  final String name;
+  int playedCount = 0;
+  int completedCount = 0;
+}
+
+class _ArchiveActivityTile extends StatelessWidget {
+  const _ArchiveActivityTile({
+    required this.label,
+    required this.count,
+    required this.description,
+  });
+
+  final String label;
+  final int count;
+  final String description;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        border: Border.all(color: AppColors.outline),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: AppTypography.kicker(color: AppColors.signal)),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            '$count',
+            style: AppTypography.display(size: 38, weight: FontWeight.w900),
+          ),
+          Text(description, style: Theme.of(context).textTheme.bodySmall),
+        ],
+      ),
+    );
+  }
+}
+
+class _TopShowsCard extends StatelessWidget {
+  const _TopShowsCard({required this.shows});
+
+  final List<_ShowActivity> shows;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        border: Border.all(color: AppColors.outline),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('TOP SHOWS',
+              style: AppTypography.kicker(color: AppColors.signal)),
+          if (shows.isEmpty) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text('No archived shows tracked yet', style: textTheme.bodyMedium),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              'Play archived episodes to see your top shows here.',
+              style: textTheme.bodySmall,
+            ),
+          ],
+          for (final show in shows) ...[
+            const SizedBox(height: AppSpacing.md),
+            Row(
+              children: [
+                ShowMonogram(name: show.name, size: 38),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(show.name, style: textTheme.titleMedium),
+                      Text(
+                        show.completedCount > 0
+                            ? '${show.playedCount} played · ${show.completedCount} completed'
+                            : '${show.playedCount} played',
+                        style: textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      ExcludeSemantics(
+                        child: LinearProgressIndicator(
+                          value: show.playedCount / shows.first.playedCount,
+                          minHeight: 3,
+                          borderRadius: BorderRadius.circular(AppRadii.xs),
+                          color: AppColors.signal,
+                          backgroundColor: AppColors.outline,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
