@@ -142,6 +142,9 @@ void main() {
 
 class _IdlePlayer extends ChangeNotifier implements AudioPlayerService {
   @override
+  bool get isReconnecting => false;
+
+  @override
   Episode? get currentEpisode => null;
 
   @override

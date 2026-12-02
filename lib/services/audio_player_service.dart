@@ -27,6 +27,19 @@ class AudioPlayerService extends ChangeNotifier {
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
   bool _isLive = false;
+  bool _liveActive = false;
+  bool _liveNeedsReconnect = false;
+  bool _isReconnecting = false;
+  int _reconnectAttempts = 0;
+  Timer? _reconnectTimer;
+  final List<Duration> _liveReconnectDelays;
+  static const _defaultLiveReconnectDelays = [
+    Duration(seconds: 1),
+    Duration(seconds: 2),
+    Duration(seconds: 4),
+    Duration(seconds: 8),
+    Duration(seconds: 15),
+  ];
   String? _icyNowPlaying;
   String? _fallbackNowPlaying;
   bool _isEpisodeRestored = false;
@@ -54,9 +67,13 @@ class AudioPlayerService extends ChangeNotifier {
     AudioPlayer? player,
     DownloadService? downloads,
     DateTime Function()? now,
+    List<Duration>? liveReconnectDelays,
   })  : _player = player ?? AudioPlayer(),
         _downloadService = downloads ?? DownloadService(),
-        _now = now ?? DateTime.now {
+        _now = now ?? DateTime.now,
+        _liveReconnectDelays = liveReconnectDelays == null
+            ? _defaultLiveReconnectDelays
+            : List.unmodifiable(liveReconnectDelays) {
     _initializePlayer();
   }
 
@@ -117,11 +134,28 @@ class AudioPlayerService extends ChangeNotifier {
       }
     }));
     _subscriptions.add(_player.errorStream.listen((error) {
-      if (!_changingSource && !_isEpisodeRestored) _reportError(error);
+      if (!_changingSource && !_isEpisodeRestored) {
+        unawaited(_handlePlaybackFailure(error, _request));
+      }
     }));
   }
 
   void _updatePlayerState(ProcessingState processing, bool playing) {
+    if (_isLive) {
+      if (!_liveActive || _reconnectTimer != null) return;
+      if (processing == ProcessingState.completed ||
+          processing == ProcessingState.idle) {
+        _scheduleLiveReconnect(StateError('The live stream disconnected.'));
+        return;
+      }
+      if (_isReconnecting) {
+        if (processing != ProcessingState.ready || !playing) return;
+        _clearLiveReconnect();
+        _mediaHandler.updateLivePlayback(AudioProcessingState.ready,
+            playing: true);
+      }
+    }
+
     _state = switch (processing) {
       ProcessingState.loading => PlayerState.loading,
       ProcessingState.buffering =>
@@ -156,6 +190,44 @@ class AudioPlayerService extends ChangeNotifier {
     _error = error.toString();
     _state = PlayerState.error;
     _stopListeningTimeTracking();
+    notifyListeners();
+  }
+
+  void _clearLiveReconnect() {
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _isReconnecting = false;
+    _reconnectAttempts = 0;
+  }
+
+  void _scheduleLiveReconnect(Object error) {
+    final url = _liveStreamUrl;
+    if (!_isLive || !_liveActive || url == null || _reconnectTimer != null) {
+      return;
+    }
+    if (_reconnectAttempts >= _liveReconnectDelays.length) {
+      _clearLiveReconnect();
+      _liveActive = false;
+      _liveNeedsReconnect = true;
+      _mediaHandler.updateLivePlayback(AudioProcessingState.error,
+          errorMessage: error.toString());
+      _reportError(error);
+      return;
+    }
+
+    _isReconnecting = true;
+    _error = null;
+    _state = PlayerState.buffering;
+    _stopListeningTimeTracking();
+    final request = _request;
+    _reconnectTimer = Timer(_liveReconnectDelays[_reconnectAttempts++], () {
+      _reconnectTimer = null;
+      if (request == _request && _liveActive) {
+        unawaited(_loadSource(url, releasePreviousSource: true));
+      }
+    });
+    _mediaHandler.updateLivePlayback(AudioProcessingState.buffering,
+        playing: true);
     notifyListeners();
   }
 
@@ -200,6 +272,7 @@ class AudioPlayerService extends ChangeNotifier {
   PlayerState get state => _state;
   Episode? get currentEpisode => _currentEpisode;
   bool get isLive => _isLive;
+  bool get isReconnecting => _isReconnecting;
   AudioHandler get mediaHandler => _mediaHandler;
 
   String? get liveNowPlaying =>
@@ -357,23 +430,33 @@ class AudioPlayerService extends ChangeNotifier {
   }
 
   Future<void> playLiveStream(String url) {
+    final releasePreviousSource = _isLive && (_isReconnecting || hasError);
+    _clearLiveReconnect();
     _liveStreamUrl = url;
-    return _loadSource(url);
+    _liveActive = true;
+    _liveNeedsReconnect = false;
+    return _loadSource(url, releasePreviousSource: releasePreviousSource);
   }
 
-  Future<void> playEpisode(Episode episode, {Duration? startPosition}) =>
-      _loadSource(episode.encodedUrl,
-          episode: episode, startPosition: startPosition);
+  Future<void> playEpisode(Episode episode, {Duration? startPosition}) {
+    _clearLiveReconnect();
+    _liveActive = false;
+    _liveNeedsReconnect = false;
+    return _loadSource(episode.encodedUrl,
+        episode: episode, startPosition: startPosition);
+  }
 
   Future<void> _loadSource(String url,
-      {Episode? episode, Duration? startPosition}) async {
+      {Episode? episode,
+      Duration? startPosition,
+      bool releasePreviousSource = false}) async {
     final request = ++_request;
     _stopListeningTimeTracking();
     _downloadService.cancelAutoDownloads();
     _changingSource = true;
     _playOnSourceLoad = true;
     _isEpisodeRestored = false;
-    _state = PlayerState.loading;
+    _state = _isReconnecting ? PlayerState.buffering : PlayerState.loading;
     if (episode?.id != _currentEpisode?.id) _sleepTimerEndOfEpisode = false;
     _currentEpisode = episode;
     _isLive = episode == null;
@@ -389,6 +472,12 @@ class AudioPlayerService extends ChangeNotifier {
     notifyListeners();
 
     try {
+      if (request != _request) return;
+      if (releasePreviousSource) {
+        // Release the previous connection before loading the live edge again.
+        await _player.stop();
+        if (request != _request) return;
+      }
       String? localPath;
       if (episode != null) {
         localPath = await _downloadService.getLocalPath(episode.id);
@@ -448,34 +537,62 @@ class AudioPlayerService extends ChangeNotifier {
     } catch (e) {
       if (request != _request) return;
       _changingSource = false;
-      _reportError(e);
+      await _handlePlaybackFailure(e, request, sourceLoadFailed: true);
     }
   }
 
   Future<void> _play(int request) async {
+    final reconnectAttempts = _reconnectAttempts;
     try {
       await _player.play();
     } catch (e) {
       if (request != _request) return;
-      // A browser can expire the original tap while the episode loads.
-      // Keep the loaded source so the player's Play button can start it.
-      if (kIsWeb && !hasError && e.toString().contains('NotAllowedError')) {
-        try {
-          await _player.pause();
-        } catch (pauseError) {
-          if (request == _request) _reportError(pauseError);
-          return;
-        }
-        if (request == _request && !hasError) {
-          _updatePlayerState(ProcessingState.ready, false);
-        }
+      // just_audio can emit ready/playing before its native play request
+      // fails. In that case the failed attempt still counts toward the limit.
+      if (_liveActive && _reconnectAttempts == 0 && !hasError) {
+        _reconnectAttempts = reconnectAttempts;
+      }
+      await _handlePlaybackFailure(e, request);
+    }
+  }
+
+  Future<void> _handlePlaybackFailure(Object error, int request,
+      {bool sourceLoadFailed = false}) async {
+    if (request != _request || (_isLive && !_liveActive)) return;
+
+    // A browser can expire the original tap while the source loads. A
+    // subsequent tap can play the loaded source directly with user activation.
+    if (kIsWeb && !hasError && error.toString().contains('NotAllowedError')) {
+      if (_isLive) {
+        _clearLiveReconnect();
+        _liveActive = false;
+        _liveNeedsReconnect = sourceLoadFailed;
+      }
+      try {
+        await _player.pause();
+      } catch (pauseError) {
+        if (request == _request) _reportError(pauseError);
         return;
       }
-      _reportError(e);
+      if (request != _request || hasError) return;
+      if (_isLive) {
+        _setLivePaused();
+      } else {
+        _updatePlayerState(ProcessingState.ready, false);
+      }
+    } else if (_isLive) {
+      _scheduleLiveReconnect(error);
+    } else {
+      _reportError(error);
     }
   }
 
   Future<void> play() async {
+    if (_isLive && _liveNeedsReconnect && _liveStreamUrl != null) {
+      await playLiveStream(_liveStreamUrl!);
+      return;
+    }
+    if (_isLive && (_isReconnecting || _changingSource)) return;
     final episode = _currentEpisode;
     if (hasError && episode != null) {
       await playEpisode(episode);
@@ -487,16 +604,46 @@ class AudioPlayerService extends ChangeNotifier {
     } else if (_player.audioSource == null || hasError) {
       if (_liveStreamUrl != null) await playLiveStream(_liveStreamUrl!);
     } else {
+      if (_isLive) _liveActive = true;
       await _play(_request);
     }
   }
 
   Future<void> pause() async {
-    await _player.pause();
+    if (!_isLive) {
+      await _player.pause();
+      return;
+    }
+
+    final request = ++_request;
+    _clearLiveReconnect();
+    _liveActive = false;
+    _liveNeedsReconnect = true;
+    _changingSource = true;
+    _stopListeningTimeTracking();
+    try {
+      await _player.stop();
+    } finally {
+      if (request == _request) {
+        _changingSource = false;
+        _setLivePaused();
+      }
+    }
+  }
+
+  void _setLivePaused() {
+    _error = null;
+    _state = PlayerState.paused;
+    _stopListeningTimeTracking();
+    _mediaHandler.updateLivePlayback(AudioProcessingState.ready);
+    notifyListeners();
   }
 
   Future<void> togglePlayPause() async {
-    if (!_isEpisodeRestored && _player.playing && !hasError) {
+    if (_isLive && _liveNeedsReconnect) {
+      await play();
+    } else if (_isReconnecting ||
+        (!_isEpisodeRestored && _player.playing && !hasError)) {
       await pause();
     } else {
       await play();
@@ -516,6 +663,9 @@ class AudioPlayerService extends ChangeNotifier {
 
   Future<void> stop() async {
     final request = ++_request;
+    _clearLiveReconnect();
+    _liveActive = false;
+    _liveNeedsReconnect = false;
     _changingSource = true;
     _stopListeningTimeTracking();
     await _player.stop();
@@ -546,6 +696,7 @@ class AudioPlayerService extends ChangeNotifier {
 
   @override
   void dispose() {
+    _clearLiveReconnect();
     _sleepTimer?.cancel();
     _sleepDeadline = null;
     _stopListeningTimeTracking();
@@ -578,6 +729,15 @@ class _PlayerMediaHandler extends BaseAudioHandler with SeekHandler {
 
   void updatePlayback(PlayerEvent playerEvent) {
     final event = playerEvent.playbackEvent;
+    if (_service.isLive &&
+        (_service._liveNeedsReconnect ||
+            _service.isReconnecting ||
+            (_service._liveActive &&
+                (event.errorCode != null ||
+                    event.processingState == ProcessingState.idle ||
+                    event.processingState == ProcessingState.completed)))) {
+      return;
+    }
     final processingState = event.errorCode != null
         ? AudioProcessingState.error
         : switch (event.processingState) {
@@ -614,9 +774,24 @@ class _PlayerMediaHandler extends BaseAudioHandler with SeekHandler {
     ));
   }
 
+  void updateLivePlayback(AudioProcessingState state,
+      {bool playing = false, String? errorMessage}) {
+    playbackState.add(PlaybackState(
+      processingState: state,
+      playing: playing,
+      controls: [
+        playing ? MediaControl.pause : MediaControl.play,
+        MediaControl.stop,
+      ],
+      androidCompactActionIndices: const [0],
+      errorMessage: errorMessage,
+    ));
+  }
+
   @override
   Future<void> play() async {
-    if (_service._player.processingState == ProcessingState.completed) {
+    if (!_service.isLive &&
+        _service._player.processingState == ProcessingState.completed) {
       await seek(Duration.zero);
     }
     await _service.play();

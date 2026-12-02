@@ -41,9 +41,13 @@ class MiniPlayer extends StatelessWidget {
                     .clamp(0.0, 1.0)
                 : 0.0;
 
-        final String kickerText = isLive
-            ? (isPlaying ? 'LIVE ON AIR' : 'LIVE PAUSED')
-            : 'ARCHIVE DECK';
+        final kickerText =
+            switch ((playerService.isReconnecting, isLive, isPlaying)) {
+          (true, _, _) => 'LIVE RECONNECTING',
+          (_, true, true) => 'LIVE ON AIR',
+          (_, true, false) => 'LIVE PAUSED',
+          _ => 'ARCHIVE DECK',
+        };
         final liveTitle = playerService.liveNowPlaying ?? nowPlaying;
         final String headline = isLive
             ? 'Bassdrive 24/7 Stream / ${liveTitle ?? "Worldwide Drum & Bass"}'

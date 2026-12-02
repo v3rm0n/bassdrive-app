@@ -637,6 +637,9 @@ class _FakeAudioPlayerService extends ChangeNotifier
   bool get isLive => _isLive;
 
   @override
+  bool get isReconnecting => false;
+
+  @override
   Duration get position => _position;
 
   @override

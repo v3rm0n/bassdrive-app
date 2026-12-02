@@ -347,9 +347,16 @@ class _FullPlayerState extends State<FullPlayer> {
     final isArchive = currentEpisode != null && !viewState.isLive;
     _shownDownload = null;
 
-    final String modeKicker = viewState.isLive
-        ? 'LIVE STREAM DECK'
-        : (isArchive ? 'ARCHIVE PLAYBACK' : 'BROADCAST DECK');
+    final modeKicker = switch ((
+      widget.playerService.isReconnecting,
+      viewState.isLive,
+      isArchive
+    )) {
+      (true, _, _) => 'RECONNECTING LIVE',
+      (_, true, _) => 'LIVE STREAM DECK',
+      (_, _, true) => 'ARCHIVE PLAYBACK',
+      _ => 'BROADCAST DECK',
+    };
 
     return Scaffold(
       body: SafeArea(

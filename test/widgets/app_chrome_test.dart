@@ -291,6 +291,29 @@ void main() {
     expect(find.text('Bassdrive 24/7 Stream / Scheduled show'), findsOneWidget);
   });
 
+  testWidgets('FullPlayer and MiniPlayer show live reconnect status',
+      (tester) async {
+    final api = _PendingApiService();
+    final player = _FakeAudioPlayerService();
+    addTearDown(player.dispose);
+    await tester.pumpWidget(_archiveTestApp(api, player: player));
+    api._completer.complete(_archiveResponse({'Monday': 'Monday show'}));
+    await tester.pumpAndSettle();
+    await player.playLiveStream('https://example.com/live');
+
+    player.emitReconnecting(true);
+    await tester.pump();
+    expect(find.text('RECONNECTING LIVE'), findsOneWidget);
+
+    await tester.tap(find.text('Archive'));
+    await tester.pump();
+    expect(find.text('LIVE RECONNECTING'), findsOneWidget);
+
+    player.emitReconnecting(false);
+    await tester.pump();
+    expect(find.text('LIVE RECONNECTING'), findsNothing);
+  });
+
   testWidgets('Offline startup shows saved Archive and Favourites', (
     tester,
   ) async {
@@ -1021,7 +1044,8 @@ class _FakeAudioPlayerService extends ChangeNotifier
   }
 
   @override
-  PlayerState get state => PlayerState.idle;
+  PlayerState get state =>
+      isReconnecting ? PlayerState.buffering : PlayerState.idle;
 
   @override
   bool get hasSleepTimer => false;
@@ -1039,6 +1063,14 @@ class _FakeAudioPlayerService extends ChangeNotifier
 
   @override
   bool isLive = false;
+
+  @override
+  bool isReconnecting = false;
+
+  void emitReconnecting(bool value) {
+    isReconnecting = value;
+    notifyListeners();
+  }
 
   Duration _position = Duration.zero;
 
@@ -1063,7 +1095,7 @@ class _FakeAudioPlayerService extends ChangeNotifier
   bool get isPlaying => false;
 
   @override
-  bool get isLoading => false;
+  bool get isLoading => isReconnecting;
 
   @override
   Future<void> pause() async {}

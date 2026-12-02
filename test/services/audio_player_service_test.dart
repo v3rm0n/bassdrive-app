@@ -16,6 +16,8 @@ void main() {
   late _AudioBackend backend;
   late _Downloads downloads;
   late AudioPlayerService service;
+  const firstRetry = Duration(milliseconds: 5);
+  const secondRetry = Duration(milliseconds: 10);
   final episode = Episode(
       name: 'Mix',
       show: 'Show',
@@ -33,16 +35,21 @@ void main() {
     ));
   }
 
-  setUp(() async {
-    SharedPreferences.setMockInitialValues({});
-    await StorageService().initialize();
+  void createPlayer() {
     backend = _AudioBackend();
     downloads = _Downloads();
     service = AudioPlayerService(
       player: backend,
       downloads: downloads,
       now: () => binding.clock.now(),
+      liveReconnectDelays: const [firstRetry, secondRetry],
     );
+  }
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    await StorageService().initialize();
+    createPlayer();
   });
   tearDown(() => service.dispose());
 
@@ -139,6 +146,226 @@ void main() {
     });
   });
 
+  group('live reconnect', () {
+    const url = 'https://example.com/live';
+    const alternateUrl = 'https://example.com/alternate';
+
+    void reconnectTest(
+        String description, Future<void> Function(WidgetTester) body) {
+      testWidgets(description, (tester) async {
+        // Register listeners in the fake clock's zone so that backend
+        // events schedule reconnect timers on that clock.
+        service.dispose();
+        createPlayer();
+        // Keep optional artwork I/O out of the fake clock used for retries.
+        binding.defaultBinaryMessenger
+            .setMockMessageHandler('flutter/assets', (_) async => null);
+        try {
+          await service.playLiveStream(url);
+          await body(tester);
+        } finally {
+          binding.defaultBinaryMessenger
+              .setMockMessageHandler('flutter/assets', null);
+          await service.stop();
+        }
+      });
+    }
+
+    test('pause releases the stream and both play controls reload it',
+        () async {
+      await service.playLiveStream(url);
+
+      await service.pause();
+      expect(backend.stopVolumes, [1.0]);
+      expect(backend.pauseVolumes, isEmpty);
+      expect(service.isLive, isTrue);
+      expect(service.currentEpisode, isNull);
+      expect(service.state, PlayerState.paused);
+      expect(service.mediaHandler.playbackState.value.playing, isFalse);
+      expect(service.mediaHandler.playbackState.value.processingState,
+          AudioProcessingState.ready);
+
+      // Stopping leaves the backend source available, so play must explicitly
+      // load a new connection.
+      expect(backend.audioSource, isNotNull);
+      await service.play();
+      expect(backend.loaded, Uri.parse(url));
+      expect(backend.sourceLoads, 2);
+      expect(service.state, PlayerState.playing);
+
+      await service.pause();
+      await service.togglePlayPause();
+      expect(backend.loaded, Uri.parse(url));
+      expect(backend.sourceLoads, 3);
+      expect(service.state, PlayerState.playing);
+    });
+
+    test('a pending live pause cannot overwrite a newer archive selection',
+        () async {
+      await service.playLiveStream(url);
+      downloads.local.complete(null);
+      final stop = backend.pendingStop = Completer<void>();
+      final pause = service.pause();
+
+      await service.playEpisode(episode);
+      stop.complete();
+      await pause;
+
+      expect(service.currentEpisode, same(episode));
+      expect(service.isLive, isFalse);
+      expect(service.state, PlayerState.playing);
+      expect(service.mediaHandler.playbackState.value.playing, isTrue);
+    });
+
+    reconnectTest('a successful reconnect replenishes the retry budget',
+        (tester) async {
+      backend.loadFailures = 1;
+      backend.emitError();
+      backend.emitState(audio.ProcessingState.idle);
+      expect(service.isReconnecting, isTrue);
+      expect(service.state, PlayerState.buffering);
+      expect(service.error, isNull);
+
+      await tester.pump(firstRetry);
+      expect(backend.sourceLoads, 2);
+      expect(service.isReconnecting, isTrue);
+      expect(service.state, PlayerState.buffering);
+      await tester.pump(secondRetry);
+      expect(backend.sourceLoads, 3);
+      expect(service.state, PlayerState.playing);
+      expect(service.isReconnecting, isFalse);
+
+      backend.emitError();
+      await tester.pump(firstRetry);
+      expect(backend.sourceLoads, 4);
+      expect(service.state, PlayerState.playing);
+      expect(service.isReconnecting, isFalse);
+    });
+
+    for (final drop in [
+      audio.ProcessingState.completed,
+      audio.ProcessingState.idle,
+    ]) {
+      reconnectTest('an unexpected ${drop.name} reconnects live',
+          (tester) async {
+        backend.emitState(drop);
+        expect(service.isLive, isTrue);
+        expect(service.isReconnecting, isTrue);
+        expect(service.state, PlayerState.buffering);
+
+        await tester.pump(firstRetry);
+        expect(backend.loaded, Uri.parse(url));
+        expect(backend.sourceLoads, 2);
+        expect(service.state, PlayerState.playing);
+        expect(service.isReconnecting, isFalse);
+      });
+    }
+
+    reconnectTest('load failures exhaust all retries and allow manual retry',
+        (tester) async {
+      backend.loadFailures = 3;
+      await service.playLiveStream(alternateUrl);
+      expect(service.isReconnecting, isTrue);
+
+      await tester.pump(firstRetry);
+      await tester.pump(secondRetry);
+      expect(backend.sourceLoads, 4);
+      expect(service.state, PlayerState.error);
+      expect(service.error, contains('load failed'));
+      expect(service.isLive, isTrue);
+      expect(service.isReconnecting, isFalse);
+      await tester.pump(secondRetry);
+      expect(backend.sourceLoads, 4);
+
+      await service.togglePlayPause();
+      expect(backend.loaded, Uri.parse(alternateUrl));
+      expect(backend.sourceLoads, 5);
+      expect(service.state, PlayerState.playing);
+    });
+
+    reconnectTest('a failed live play request reconnects', (tester) async {
+      await service.pause();
+      backend.playFailures = 1;
+      await service.play();
+      await tester.pump();
+      expect(service.isReconnecting, isTrue);
+
+      await tester.pump(firstRetry);
+      expect(backend.sourceLoads, 3);
+      expect(service.state, PlayerState.playing);
+      expect(service.isReconnecting, isFalse);
+    });
+
+    reconnectTest('repeated play request failures exhaust the retry budget',
+        (tester) async {
+      backend.playFailures = 2;
+      backend.emitError();
+
+      await tester.pump(firstRetry);
+      expect(service.isReconnecting, isTrue);
+      await tester.pump(secondRetry);
+      expect(service.state, PlayerState.error);
+      expect(service.error, contains('play failed'));
+      expect(service.isReconnecting, isFalse);
+      await tester.pump(secondRetry);
+      expect(backend.sourceLoads, 3);
+    });
+
+    reconnectTest('pause cancels a scheduled reconnect', (tester) async {
+      backend.emitError();
+      expect(service.isReconnecting, isTrue);
+
+      await service.pause();
+      backend.emitState(audio.ProcessingState.idle);
+      backend.emitError();
+      await tester.pump(secondRetry);
+      expect(backend.sourceLoads, 1);
+      expect(service.state, PlayerState.paused);
+      expect(service.isReconnecting, isFalse);
+      expect(service.error, isNull);
+    });
+
+    reconnectTest('stop cancels a scheduled reconnect', (tester) async {
+      backend.emitError();
+      expect(service.isReconnecting, isTrue);
+
+      await service.stop();
+      await tester.pump(secondRetry);
+      expect(backend.sourceLoads, 1);
+      expect(service.state, PlayerState.idle);
+      expect(service.isLive, isFalse);
+      expect(service.isReconnecting, isFalse);
+    });
+
+    reconnectTest('playing an episode cancels a scheduled reconnect',
+        (tester) async {
+      backend.emitError();
+      expect(service.isReconnecting, isTrue);
+
+      downloads.local.complete(null);
+      await service.playEpisode(episode);
+      await tester.pump(secondRetry);
+      expect(backend.loaded, Uri.parse(episode.encodedUrl));
+      expect(backend.sourceLoads, 2);
+      expect(service.state, PlayerState.playing);
+      expect(service.isLive, isFalse);
+      expect(service.isReconnecting, isFalse);
+    });
+
+    reconnectTest('selecting another live stream cancels a scheduled reconnect',
+        (tester) async {
+      backend.emitError();
+      expect(service.isReconnecting, isTrue);
+
+      await service.playLiveStream(alternateUrl);
+      await tester.pump(secondRetry);
+      expect(backend.loaded, Uri.parse(alternateUrl));
+      expect(backend.sourceLoads, 2);
+      expect(service.state, PlayerState.playing);
+      expect(service.isReconnecting, isFalse);
+    });
+  });
+
   group('countdown sleep timer', () {
     setUp(() => service.playLiveStream('https://example.com/live'));
 
@@ -155,7 +382,7 @@ void main() {
       expect(backend.playing, isTrue);
 
       await tester.pump(const Duration(seconds: 3));
-      expect(backend.pauseVolumes, [0.0]);
+      expect(backend.stopVolumes, [0.0]);
       expect(service.state, PlayerState.paused);
       expect(backend.volume, service.volume);
       expect(service.sleepTimerRemaining, isNull);
@@ -172,7 +399,7 @@ void main() {
       expect(backend.volume, service.volume);
       expect(service.hasSleepTimer, isFalse);
       await tester.pump(const Duration(seconds: 2));
-      expect(backend.pauseVolumes, isEmpty);
+      expect(backend.stopVolumes, isEmpty);
       expect(backend.playing, isTrue);
     });
 
@@ -189,7 +416,7 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
       expect(
           service.sleepTimerRemaining, const Duration(minutes: 4, seconds: 59));
-      expect(backend.pauseVolumes, isEmpty);
+      expect(backend.stopVolumes, isEmpty);
       expect(backend.playing, isTrue);
       service.cancelSleepTimer();
     });
@@ -451,9 +678,12 @@ void main() {
 class _AudioBackend extends Fake implements audio.AudioPlayer {
   final events = StreamController<audio.PlayerState>.broadcast(sync: true);
   final _icyEvents = StreamController<audio.IcyMetadata?>.broadcast(sync: true);
+  final _errors = StreamController<audio.PlayerException>.broadcast(sync: true);
   final playback = Completer<void>();
   Uri? loaded;
   int sourceLoads = 0;
+  int loadFailures = 0;
+  int playFailures = 0;
   String? icyTitleOnLoad;
   @override
   audio.AudioSource? audioSource;
@@ -481,12 +711,20 @@ class _AudioBackend extends Fake implements audio.AudioPlayer {
     _icyEvents.add(icyMetadata);
   }
 
+  void emitError() =>
+      _errors.add(audio.PlayerException(1, 'stream dropped', 0));
+
+  void emitState(audio.ProcessingState state) {
+    processingState = state;
+    events.add(audio.PlayerState(playing, state));
+  }
+
   @override
   Stream<Duration> get positionStream => const Stream.empty();
   @override
   Stream<Duration?> get durationStream => const Stream.empty();
   @override
-  Stream<audio.PlayerException> get errorStream => const Stream.empty();
+  Stream<audio.PlayerException> get errorStream => _errors.stream;
   @override
   Duration position = Duration.zero;
   @override
@@ -498,6 +736,8 @@ class _AudioBackend extends Fake implements audio.AudioPlayer {
   @override
   double volume = 1.0;
   final pauseVolumes = <double>[];
+  final stopVolumes = <double>[];
+  Completer<void>? pendingStop;
 
   @override
   Future<Duration?> setAudioSource(audio.AudioSource source,
@@ -505,9 +745,14 @@ class _AudioBackend extends Fake implements audio.AudioPlayer {
       int? initialIndex,
       Duration? initialPosition}) async {
     sourceLoads++;
+    if (loadFailures > 0) {
+      loadFailures--;
+      throw audio.PlayerException(2, 'load failed', 0);
+    }
     loaded = (source as audio.UriAudioSource).uri;
     audioSource = source;
     position = initialPosition ?? Duration.zero;
+    processingState = audio.ProcessingState.ready;
     if (icyTitleOnLoad != null) emitIcy(icyTitleOnLoad);
     return duration;
   }
@@ -516,6 +761,10 @@ class _AudioBackend extends Fake implements audio.AudioPlayer {
   Future<void> play() {
     playing = true;
     events.add(audio.PlayerState(true, processingState));
+    if (playFailures > 0) {
+      playFailures--;
+      return Future.error(audio.PlayerException(3, 'play failed', 0));
+    }
     return playback.future;
   }
 
@@ -534,7 +783,10 @@ class _AudioBackend extends Fake implements audio.AudioPlayer {
 
   @override
   Future<void> stop() async {
+    stopVolumes.add(volume);
     playing = false;
+    emitState(audio.ProcessingState.idle);
+    await pendingStop?.future;
   }
 
   @override
@@ -542,6 +794,7 @@ class _AudioBackend extends Fake implements audio.AudioPlayer {
     playback.complete();
     await events.close();
     await _icyEvents.close();
+    await _errors.close();
   }
 }
 
