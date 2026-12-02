@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/listening_progress.dart';
 
@@ -14,9 +15,36 @@ class StorageService {
   StorageService._internal();
 
   SharedPreferences? _prefs;
+  Set<String>? _favouritesCache;
+  Set<String>? _completedCache;
+  final ValueNotifier<int> _favouritesVersion = ValueNotifier<int>(0);
+
+  /// Notifies listeners whenever the saved favourites set changes.
+  ValueListenable<int> get favouritesListenable => _favouritesVersion;
+
+  bool get isInitialized => _prefs != null;
 
   Future<void> initialize() async {
     _prefs = await SharedPreferences.getInstance();
+    _favouritesCache = (_prefs!.getStringList(_favouritesKey) ?? []).toSet();
+    _completedCache = (_prefs!.getStringList(_completedKey) ?? []).toSet();
+  }
+
+  Set<String> _ensureFavouritesCache() {
+    return _favouritesCache ??=
+        (_prefs!.getStringList(_favouritesKey) ?? []).toSet();
+  }
+
+  Set<String> _ensureCompletedCache() {
+    return _completedCache ??=
+        (_prefs!.getStringList(_completedKey) ?? []).toSet();
+  }
+
+  /// Synchronous check backed by the in-memory cache once initialized.
+  bool isFavouriteSync(String episodeId) {
+    final cache = _favouritesCache;
+    if (cache == null) return false;
+    return cache.contains(episodeId);
   }
 
   Future<void> saveProgress(ListeningProgress progress) async {
@@ -33,7 +61,7 @@ class StorageService {
     final jsonString = _prefs!.getString(key);
 
     // Check if episode is in completed list
-    final isCompleted = await isEpisodeCompleted(episodeId);
+    final isCompleted = _ensureCompletedCache().contains(episodeId);
 
     if (jsonString == null) {
       // If no progress but is completed, return a completed progress
@@ -97,10 +125,9 @@ class StorageService {
   Future<void> markEpisodeCompleted(String episodeId) async {
     if (_prefs == null) await initialize();
 
-    final completed = await getCompletedEpisodes();
-    if (!completed.contains(episodeId)) {
-      completed.add(episodeId);
-      await _prefs!.setStringList(_completedKey, completed);
+    final completed = _ensureCompletedCache();
+    if (completed.add(episodeId)) {
+      await _prefs!.setStringList(_completedKey, completed.toList());
     }
 
     // Also update the progress to mark it as completed
@@ -112,12 +139,12 @@ class StorageService {
 
   Future<List<String>> getCompletedEpisodes() async {
     if (_prefs == null) await initialize();
-    return _prefs!.getStringList(_completedKey) ?? [];
+    return _ensureCompletedCache().toList();
   }
 
   Future<bool> isEpisodeCompleted(String episodeId) async {
-    final completed = await getCompletedEpisodes();
-    return completed.contains(episodeId);
+    if (_prefs == null) await initialize();
+    return _ensureCompletedCache().contains(episodeId);
   }
 
   Future<void> clearProgress(String episodeId) async {
@@ -137,6 +164,7 @@ class StorageService {
     for (final key in allKeys) {
       await _prefs!.remove(key);
     }
+    _completedCache?.clear();
     await _prefs!.remove(_completedKey);
   }
 
@@ -144,8 +172,10 @@ class StorageService {
   Future<void> clearAllAppState() async {
     if (_prefs == null) await initialize();
 
-    // Clear all SharedPreferences
+    _favouritesCache?.clear();
+    _completedCache?.clear();
     await _prefs!.clear();
+    _favouritesVersion.value++;
   }
 
   // ==================== FAVOURITES ====================
@@ -153,33 +183,36 @@ class StorageService {
   Future<void> addToFavourites(String episodeId) async {
     if (_prefs == null) await initialize();
 
-    final favourites = await getFavourites();
-    if (!favourites.contains(episodeId)) {
-      favourites.add(episodeId);
-      await _prefs!.setStringList(_favouritesKey, favourites);
+    final favourites = _ensureFavouritesCache();
+    if (favourites.add(episodeId)) {
+      await _prefs!.setStringList(_favouritesKey, favourites.toList());
+      _favouritesVersion.value++;
     }
   }
 
   Future<void> removeFromFavourites(String episodeId) async {
     if (_prefs == null) await initialize();
 
-    final favourites = await getFavourites();
-    if (favourites.contains(episodeId)) {
-      favourites.remove(episodeId);
-      await _prefs!.setStringList(_favouritesKey, favourites);
+    final favourites = _ensureFavouritesCache();
+    if (favourites.remove(episodeId)) {
+      await _prefs!.setStringList(_favouritesKey, favourites.toList());
+      _favouritesVersion.value++;
     }
   }
 
   Future<bool> isFavourite(String episodeId) async {
     if (_prefs == null) await initialize();
-
-    final favourites = await getFavourites();
-    return favourites.contains(episodeId);
+    return _ensureFavouritesCache().contains(episodeId);
   }
 
   Future<List<String>> getFavourites() async {
     if (_prefs == null) await initialize();
-    return _prefs!.getStringList(_favouritesKey) ?? [];
+    return _ensureFavouritesCache().toList();
+  }
+
+  Future<Set<String>> getFavouriteIds() async {
+    if (_prefs == null) await initialize();
+    return Set<String>.from(_ensureFavouritesCache());
   }
 
   Future<void> toggleFavourite(String episodeId) async {

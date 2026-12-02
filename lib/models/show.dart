@@ -6,14 +6,25 @@ class Show {
 
   Show({required this.name, required this.episodes});
 
+  static bool _isAudioUrl(String encodedUrl) {
+    var end = encodedUrl.length;
+    final queryIndex = encodedUrl.indexOf('?');
+    if (queryIndex != -1 && queryIndex < end) end = queryIndex;
+    final fragmentIndex = encodedUrl.indexOf('#');
+    if (fragmentIndex != -1 && fragmentIndex < end) end = fragmentIndex;
+    if (end == 0) return true;
+    if (encodedUrl.codeUnitAt(end - 1) == 0x2F /* / */) return false;
+    if (end >= 4) {
+      final tail = encodedUrl.substring(end - 4, end).toLowerCase();
+      if (tail == '.txt') return false;
+    }
+    return true;
+  }
+
   factory Show.fromJson(Map<String, dynamic> json) {
     final episodesList = (json['episodes'] as List)
         .map((e) => Episode.fromJson(e as Map<String, dynamic>))
-        .where((episode) {
-          // The archive index also lists folders and text files.
-          final path = Uri.parse(episode.encodedUrl).path.toLowerCase();
-          return !path.endsWith('/') && !path.endsWith('.txt');
-        })
+        .where((episode) => _isAudioUrl(episode.encodedUrl))
         .toList();
 
     episodesList.sort((a, b) {

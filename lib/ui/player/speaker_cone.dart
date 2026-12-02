@@ -104,14 +104,22 @@ class _SpeakerPainter extends CustomPainter {
     final center = size.center(Offset.zero);
     final r = size.shortestSide / 2;
 
-    // Subtle acoustic halo when active.
+    // Subtle acoustic halo when active (radial gradient avoids expensive
+    // per-frame Gaussian blur passes on mobile WebGL/CanvasKit).
     if (isPlaying) {
+      final haloRadius = r * (1.06 + punch * 0.04);
       canvas.drawCircle(
         center,
-        r * (0.98 + punch * 0.03),
+        haloRadius,
         Paint()
-          ..color = accent.withValues(alpha: 0.07 + punch * 0.12)
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 0.12),
+          ..shader = RadialGradient(
+            colors: [
+              accent.withValues(alpha: 0.08 + punch * 0.14),
+              accent.withValues(alpha: 0.04 + punch * 0.07),
+              accent.withValues(alpha: 0.0),
+            ],
+            stops: const [0.76, 0.90, 1.0],
+          ).createShader(Rect.fromCircle(center: center, radius: haloRadius)),
       );
     }
 
@@ -195,12 +203,19 @@ class _SpeakerPainter extends CustomPainter {
     // Dust cap & beat glow.
     final capRadius = r * 0.26 * excursion;
     if (isPlaying) {
+      final glowRadius = capRadius * (1.7 + punch * 0.65);
       canvas.drawCircle(
         center,
-        capRadius * (1.35 + punch * 0.55),
+        glowRadius,
         Paint()
-          ..color = accent.withValues(alpha: 0.16 + punch * 0.30)
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 0.09),
+          ..shader = RadialGradient(
+            colors: [
+              accent.withValues(alpha: 0.24 + punch * 0.34),
+              accent.withValues(alpha: 0.10 + punch * 0.16),
+              accent.withValues(alpha: 0.0),
+            ],
+            stops: const [0.42, 0.72, 1.0],
+          ).createShader(Rect.fromCircle(center: center, radius: glowRadius)),
       );
     }
     canvas.drawCircle(

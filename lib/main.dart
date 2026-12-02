@@ -52,7 +52,9 @@ void main() async {
   );
 
   await StorageService().initialize();
-  await DownloadService().initialize();
+  if (DownloadService.isSupported) {
+    await DownloadService().initialize();
+  }
 
   runApp(const BassdriveApp());
 }
@@ -96,11 +98,18 @@ class _HomeScreenState extends State<HomeScreen> {
   late final bool _ownsPlayerService;
 
   int _currentIndex = 0;
+  final Set<int> _visitedTabs = {0};
   ApiResponse? _apiResponse;
   bool _isLoading = true;
   String? _nowPlaying;
   Timer? _nowPlayingTimer;
   bool _fetchingNowPlaying = false;
+
+  late bool _lastIsPlaying;
+  late bool _lastIsLive;
+  String? _lastPlayerEpisodeId;
+  late PlayerState _lastPlayerState;
+  String? _lastPlayerError;
 
   @override
   void initState() {
@@ -109,6 +118,12 @@ class _HomeScreenState extends State<HomeScreen> {
     _playerService = widget.playerService ?? AudioPlayerService();
     _storageService = widget.storageService ?? StorageService();
     _ownsPlayerService = widget.playerService == null;
+
+    _lastIsPlaying = _playerService.isPlaying;
+    _lastIsLive = _playerService.isLive;
+    _lastPlayerEpisodeId = _playerService.currentEpisode?.id;
+    _lastPlayerState = _playerService.state;
+    _lastPlayerError = _playerService.error;
 
     _loadData();
     _playerService.addListener(_onPlayerStateChanged);
@@ -128,14 +143,34 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _onPlayerStateChanged() {
-    if (mounted) {
-      final player = _playerService;
-      if (player.state == PlayerState.paused ||
-          (player.isPlaying && player.currentEpisode?.id != _lastEpisodeId)) {
-        _saveProgress();
-      }
-      setState(() {});
+    if (!mounted) return;
+    final player = _playerService;
+    if (player.state == PlayerState.paused ||
+        (player.isPlaying && player.currentEpisode?.id != _lastEpisodeId)) {
+      _saveProgress();
     }
+
+    final isPlaying = player.isPlaying;
+    final isLive = player.isLive;
+    final episodeId = player.currentEpisode?.id;
+    final playerState = player.state;
+    final error = player.error;
+
+    // Ignore frequent audio position/duration ticks that do not affect shell chrome.
+    if (isPlaying == _lastIsPlaying &&
+        isLive == _lastIsLive &&
+        episodeId == _lastPlayerEpisodeId &&
+        playerState == _lastPlayerState &&
+        error == _lastPlayerError) {
+      return;
+    }
+
+    _lastIsPlaying = isPlaying;
+    _lastIsLive = isLive;
+    _lastPlayerEpisodeId = episodeId;
+    _lastPlayerState = playerState;
+    _lastPlayerError = error;
+    setState(() {});
   }
 
   Timer? _progressTimer;
@@ -220,10 +255,29 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _navigateToPlayer() {
+  void _selectTab(int index) {
+    if (_currentIndex == index) return;
     setState(() {
-      _currentIndex = 2; // Player is at index 2
+      _visitedTabs.add(index);
+      _currentIndex = index;
     });
+  }
+
+  void _navigateToPlayer() {
+    _selectTab(2); // Player is at index 2
+  }
+
+  Widget _buildTabSlot({
+    required int tabIndex,
+    required Widget Function() builder,
+  }) {
+    if (!_visitedTabs.contains(tabIndex)) {
+      return const SizedBox.shrink();
+    }
+    return TickerMode(
+      enabled: _currentIndex == tabIndex,
+      child: builder(),
+    );
   }
 
   Widget _archiveStatus(BuildContext context) {
@@ -289,45 +343,61 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final data = _apiResponse;
-    final Widget content;
-    if (_currentIndex == 2) {
-      content = FullPlayer(
-        playerService: _playerService,
-        storageService: _storageService,
-        liveStreamUrl: data?.live,
-        nowPlaying: _nowPlaying,
-      );
-    } else if (_currentIndex == 4) {
-      content = DownloadsScreen(
-        playerService: _playerService,
-        storageService: _storageService,
-        onPlayEpisode: _navigateToPlayer,
-      );
-    } else if (data == null) {
-      content = _archiveStatus(context);
-    } else {
-      content = switch (_currentIndex) {
-        0 => LiveStreamScreen(
+    final content = IndexedStack(
+      index: _currentIndex,
+      children: [
+        _buildTabSlot(
+          tabIndex: 0,
+          builder: () => data == null
+              ? _archiveStatus(context)
+              : LiveStreamScreen(
+                  playerService: _playerService,
+                  liveStreamUrl: data.live,
+                  nowPlaying: _nowPlaying,
+                  storageService: _storageService,
+                ),
+        ),
+        _buildTabSlot(
+          tabIndex: 1,
+          builder: () => data == null
+              ? _archiveStatus(context)
+              : ArchiveScreen(
+                  archive: data.archive,
+                  playerService: _playerService,
+                  storageService: _storageService,
+                  onPlayEpisode: _navigateToPlayer,
+                ),
+        ),
+        _buildTabSlot(
+          tabIndex: 2,
+          builder: () => FullPlayer(
             playerService: _playerService,
-            liveStreamUrl: data.live,
+            storageService: _storageService,
+            liveStreamUrl: data?.live,
             nowPlaying: _nowPlaying,
-            storageService: _storageService,
           ),
-        1 => ArchiveScreen(
-            archive: data.archive,
+        ),
+        _buildTabSlot(
+          tabIndex: 3,
+          builder: () => data == null
+              ? _archiveStatus(context)
+              : FavouritesScreen(
+                  archive: data.archive,
+                  playerService: _playerService,
+                  storageService: _storageService,
+                  onPlayEpisode: _navigateToPlayer,
+                ),
+        ),
+        _buildTabSlot(
+          tabIndex: 4,
+          builder: () => DownloadsScreen(
             playerService: _playerService,
             storageService: _storageService,
             onPlayEpisode: _navigateToPlayer,
           ),
-        3 => FavouritesScreen(
-            archive: data.archive,
-            playerService: _playerService,
-            storageService: _storageService,
-            onPlayEpisode: _navigateToPlayer,
-          ),
-        _ => throw StateError('Unknown destination $_currentIndex'),
-      };
-    }
+        ),
+      ],
+    );
 
     final destinations = [
       const NavigationItem(
@@ -371,11 +441,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return AdaptiveNavigation(
       currentIndex: _currentIndex,
-      onDestinationSelected: (index) {
-        setState(() {
-          _currentIndex = index;
-        });
-      },
+      onDestinationSelected: _selectTab,
       destinations: destinations,
       content: content,
       isAudioPlaying: _playerService.isPlaying,

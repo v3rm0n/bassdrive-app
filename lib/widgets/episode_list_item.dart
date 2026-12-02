@@ -40,14 +40,23 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
   ListeningProgress? _progress;
   bool _isLoading = true;
   bool _isFavourite = false;
+  bool _wasCurrentEpisode = false;
   final DownloadService _downloadService = DownloadService();
 
   @override
   void initState() {
     super.initState();
+    _wasCurrentEpisode =
+        widget.playerService.currentEpisode?.id == widget.episode.id;
+    if (widget.storageService.isInitialized) {
+      _isFavourite = widget.storageService.isFavouriteSync(widget.episode.id);
+    } else {
+      _loadFavouriteStatus();
+    }
     _loadProgress();
-    _loadFavouriteStatus();
     widget.playerService.addListener(_onPlayerChanged);
+    widget.storageService.favouritesListenable
+        .addListener(_onFavouritesChanged);
     _downloadService.addListener(_onDownloadStateChanged);
   }
 
@@ -57,17 +66,34 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
     }
   }
 
+  void _onFavouritesChanged() {
+    if (!mounted) return;
+    final next = widget.storageService.isFavouriteSync(widget.episode.id);
+    if (next != _isFavourite) {
+      setState(() {
+        _isFavourite = next;
+      });
+    }
+  }
+
   @override
   void dispose() {
     widget.playerService.removeListener(_onPlayerChanged);
+    widget.storageService.favouritesListenable
+        .removeListener(_onFavouritesChanged);
     _downloadService.removeListener(_onDownloadStateChanged);
     super.dispose();
   }
 
   void _onPlayerChanged() {
-    if (mounted) {
-      setState(() {});
+    if (!mounted) return;
+    final isCurrent =
+        widget.playerService.currentEpisode?.id == widget.episode.id;
+    if (!isCurrent && !_wasCurrentEpisode) {
+      return;
     }
+    _wasCurrentEpisode = isCurrent;
+    setState(() {});
   }
 
   Future<void> _loadProgress() async {
