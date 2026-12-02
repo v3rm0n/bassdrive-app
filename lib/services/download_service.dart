@@ -13,7 +13,9 @@ class DownloadedEpisode {
   final String originalUrl;
   final String localPath;
   final DateTime downloadedAt;
+  final DateTime lastAccessedAt;
   final int fileSize;
+  final DownloadType type;
 
   DownloadedEpisode({
     required this.episodeId,
@@ -23,9 +25,12 @@ class DownloadedEpisode {
     required this.localPath,
     required this.downloadedAt,
     required this.fileSize,
-  });
+    this.type = DownloadType.manual,
+    DateTime? lastAccessedAt,
+  }) : lastAccessedAt = lastAccessedAt ?? downloadedAt;
 
   factory DownloadedEpisode.fromJson(Map<String, dynamic> json) {
+    final lastAccessedAt = json['lastAccessedAt'] as String?;
     return DownloadedEpisode(
       episodeId: json['episodeId'] as String,
       episodeName: json['episodeName'] as String,
@@ -34,6 +39,11 @@ class DownloadedEpisode {
       localPath: json['localPath'] as String,
       downloadedAt: DateTime.parse(json['downloadedAt'] as String),
       fileSize: json['fileSize'] as int,
+      type: json['type'] == DownloadType.auto.name
+          ? DownloadType.auto
+          : DownloadType.manual,
+      lastAccessedAt:
+          lastAccessedAt == null ? null : DateTime.parse(lastAccessedAt),
     );
   }
 
@@ -45,8 +55,24 @@ class DownloadedEpisode {
       'originalUrl': originalUrl,
       'localPath': localPath,
       'downloadedAt': downloadedAt.toIso8601String(),
+      'lastAccessedAt': lastAccessedAt.toIso8601String(),
       'fileSize': fileSize,
+      'type': type.name,
     };
+  }
+
+  DownloadedEpisode copyWith({DownloadType? type, DateTime? lastAccessedAt}) {
+    return DownloadedEpisode(
+      episodeId: episodeId,
+      episodeName: episodeName,
+      showName: showName,
+      originalUrl: originalUrl,
+      localPath: localPath,
+      downloadedAt: downloadedAt,
+      fileSize: fileSize,
+      type: type ?? this.type,
+      lastAccessedAt: lastAccessedAt ?? this.lastAccessedAt,
+    );
   }
 
   String get formattedFileSize {
@@ -82,21 +108,33 @@ class DownloadProgress {
 
 class DownloadService extends ChangeNotifier {
   static const String _downloadsKey = 'downloaded_episodes';
-  static const int _maxStorageBytes = 2 * 1024 * 1024 * 1024; // 2GB max
+  static const int maxStorageBytes = 2 * 1024 * 1024 * 1024;
 
-  static final DownloadService _instance = DownloadService._internal();
+  static final DownloadService _instance = DownloadService._internal(Dio());
   factory DownloadService() => _instance;
-  DownloadService._internal();
+  DownloadService._internal(this._dio);
+
+  @visibleForTesting
+  factory DownloadService.withClient(Dio dio) => DownloadService._internal(dio);
 
   static bool get isSupported => LocalFileStore.isSupported;
 
-  final Dio _dio = Dio();
+  final Dio _dio;
   SharedPreferences? _prefs;
   String? _downloadsDirPath;
 
   final Map<String, DownloadProgress> _downloadProgress = {};
   final Map<String, DownloadedEpisode> _downloadedEpisodes = {};
-  final Map<String, CancelToken> _cancelTokens = {};
+  final Map<String, ({CancelToken token, DownloadType type})> _activeDownloads =
+      {};
+  Future<void> _indexOperations = Future.value();
+
+  // Keep file removal, promotion and metadata writes ordered across downloads.
+  Future<T> _withIndex<T>(Future<T> Function() action) {
+    final operation = _indexOperations.then((_) => action());
+    _indexOperations = operation.then<void>((_) {}, onError: (Object _) {});
+    return operation;
+  }
 
   Map<String, DownloadProgress> get downloadProgress =>
       Map.unmodifiable(_downloadProgress);
@@ -110,18 +148,19 @@ class DownloadService extends ChangeNotifier {
   Future<void> initialize() async {
     _prefs = await SharedPreferences.getInstance();
     if (!isSupported) return;
-    await _initDownloadsDirectory();
-    await _loadDownloadedEpisodes();
-  }
-
-  Future<void> _initDownloadsDirectory() async {
-    _downloadsDirPath = await LocalFileStore.getDownloadsDirPath();
+    await _withIndex(() async {
+      _downloadsDirPath = await LocalFileStore.getDownloadsDirPath();
+      await _loadDownloadedEpisodes();
+    });
+    try {
+      await cleanupOldDownloads();
+    } catch (e) {
+      debugPrint('Error cleaning up old downloads: $e');
+    }
   }
 
   Future<void> _loadDownloadedEpisodes() async {
-    if (!isSupported) return;
-    if (_prefs == null) await initialize();
-
+    _downloadedEpisodes.clear();
     final jsonString = _prefs!.getString(_downloadsKey);
     if (jsonString != null) {
       try {
@@ -142,10 +181,8 @@ class DownloadService extends ChangeNotifier {
   }
 
   Future<void> _saveDownloadedEpisodes() async {
-    if (_prefs == null) await initialize();
-
     final jsonList = _downloadedEpisodes.values.map((e) => e.toJson()).toList();
-    await _prefs!.setString(_downloadsKey, jsonEncode(jsonList));
+    await _prefs?.setString(_downloadsKey, jsonEncode(jsonList));
   }
 
   bool isDownloaded(String episodeId) {
@@ -154,17 +191,25 @@ class DownloadService extends ChangeNotifier {
 
   Future<String?> getLocalPath(String episodeId) async {
     if (!isSupported) return null;
-    final episode = _downloadedEpisodes[episodeId];
-    if (episode != null) {
+    return _withIndex(() async {
+      final episode = _downloadedEpisodes[episodeId];
+      if (episode == null) return null;
+
       if (await LocalFileStore.fileExists(episode.localPath)) {
+        _downloadedEpisodes[episodeId] =
+            episode.copyWith(lastAccessedAt: DateTime.now());
+        unawaited(_withIndex(_saveDownloadedEpisodes).catchError((Object e) {
+          debugPrint('Error saving download access time: $e');
+        }));
         return episode.localPath;
       }
       // File was deleted, remove from tracking
       _downloadedEpisodes.remove(episodeId);
+      _downloadProgress.remove(episodeId);
       await _saveDownloadedEpisodes();
       notifyListeners();
-    }
-    return null;
+      return null;
+    });
   }
 
   Future<void> downloadEpisode(Episode episode,
@@ -173,42 +218,63 @@ class DownloadService extends ChangeNotifier {
       return;
     }
 
-    if (_downloadedEpisodes.containsKey(episode.id)) {
-      return; // Already downloaded
-    }
-
-    if (_downloadProgress[episode.id]?.status == DownloadStatus.downloading) {
-      return; // Already downloading
-    }
-
-    // Check storage limit
-    if (totalDownloadedBytes >= _maxStorageBytes) {
-      _downloadProgress[episode.id] = DownloadProgress(
-        episodeId: episode.id,
-        status: DownloadStatus.error,
-        error: 'Storage limit reached. Please delete some episodes.',
-        type: type,
-      );
-      notifyListeners();
-      return;
-    }
-
-    // Create cancel token for this download
+    final episodeId = episode.id;
     final cancelToken = CancelToken();
-    _cancelTokens[episode.id] = cancelToken;
-
-    _downloadProgress[episode.id] = DownloadProgress(
-      episodeId: episode.id,
-      status: DownloadStatus.downloading,
-      progress: 0.0,
-      type: type,
-    );
-    notifyListeners();
+    if (_activeDownloads.containsKey(episodeId)) return;
+    _activeDownloads[episodeId] = (token: cancelToken, type: type);
+    final fileName =
+        '${episodeId.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')}.mp3';
+    final localPath = '$_downloadsDirPath/$fileName';
+    var started = false;
 
     try {
-      final fileName =
-          '${episode.id.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')}.mp3';
-      final localPath = '$_downloadsDirPath/$fileName';
+      started = await _withIndex(() async {
+        if (cancelToken.isCancelled) throw cancelToken.cancelError!;
+        final existing = _downloadedEpisodes[episodeId];
+        if (existing != null) {
+          if (existing.type == DownloadType.auto &&
+              type == DownloadType.manual) {
+            _downloadedEpisodes[episodeId] = existing.copyWith(
+              type: DownloadType.manual,
+              lastAccessedAt: DateTime.now(),
+            );
+            _downloadProgress[episodeId] = DownloadProgress(
+              episodeId: episodeId,
+              status: DownloadStatus.downloaded,
+              progress: 1.0,
+            );
+            await _saveDownloadedEpisodes();
+            notifyListeners();
+          }
+          return false;
+        }
+
+        _downloadProgress[episodeId] = DownloadProgress(
+          episodeId: episodeId,
+          status: DownloadStatus.downloading,
+          type: type,
+        );
+        notifyListeners();
+
+        // A new download needs at least one free byte to start.
+        if (await _evictAutoDownloads(
+            bytesNeeded: 1, maxBytes: maxStorageBytes)) {
+          await _saveDownloadedEpisodes();
+          notifyListeners();
+        }
+        if (cancelToken.isCancelled) throw cancelToken.cancelError!;
+        if (totalDownloadedBytes < maxStorageBytes) return true;
+
+        _downloadProgress[episodeId] = DownloadProgress(
+          episodeId: episodeId,
+          status: DownloadStatus.error,
+          error: 'Storage limit reached. Please delete some episodes.',
+          type: type,
+        );
+        notifyListeners();
+        return false;
+      });
+      if (!started) return;
 
       await _dio.download(
         episode.encodedUrl,
@@ -237,19 +303,41 @@ class DownloadService extends ChangeNotifier {
         localPath: localPath,
         downloadedAt: DateTime.now(),
         fileSize: fileSize,
-      );
-
-      _downloadedEpisodes[episode.id] = downloadedEpisode;
-      _downloadProgress[episode.id] = DownloadProgress(
-        episodeId: episode.id,
-        status: DownloadStatus.downloaded,
-        progress: 1.0,
         type: type,
       );
 
-      await _saveDownloadedEpisodes();
-      notifyListeners();
+      await _withIndex(() async {
+        if (cancelToken.isCancelled) throw cancelToken.cancelError!;
+        _activeDownloads.remove(episodeId);
+        _downloadedEpisodes[episodeId] = downloadedEpisode;
+        _downloadProgress[episodeId] = DownloadProgress(
+          episodeId: episodeId,
+          status: DownloadStatus.downloaded,
+          progress: 1.0,
+          type: type,
+        );
+        await _evictAutoDownloads(
+          maxBytes: maxStorageBytes,
+          protectedEpisodeId: episodeId,
+        );
+        await _saveDownloadedEpisodes();
+        notifyListeners();
+      });
     } catch (e) {
+      if (started && _activeDownloads[episodeId]?.token != cancelToken) {
+        debugPrint('Error saving completed download: $e');
+        notifyListeners();
+        return;
+      }
+
+      if (started) {
+        try {
+          await LocalFileStore.deleteFile(localPath);
+        } catch (error) {
+          debugPrint('Error deleting partial download: $error');
+        }
+      }
+
       if (e is DioException && CancelToken.isCancel(e)) {
         // Download was cancelled, don't show error
         _downloadProgress.remove(episode.id);
@@ -264,79 +352,66 @@ class DownloadService extends ChangeNotifier {
         type: type,
       );
       notifyListeners();
-
-      // Clean up partial download
-      try {
-        final fileName =
-            '${episode.id.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')}.mp3';
-        final localPath = '$_downloadsDirPath/$fileName';
-        await LocalFileStore.deleteFile(localPath);
-      } catch (_) {}
     } finally {
-      _cancelTokens.remove(episode.id);
+      if (_activeDownloads[episodeId]?.token == cancelToken) {
+        _activeDownloads.remove(episodeId);
+      }
     }
   }
 
   /// Cancel auto-downloads when a new episode starts playing
   void cancelAutoDownloads() {
-    final autoDownloadsToCancel = _downloadProgress.entries
-        .where((entry) =>
-            entry.value.status == DownloadStatus.downloading &&
-            entry.value.type == DownloadType.auto)
-        .map((entry) => entry.key)
-        .toList();
-
-    for (final episodeId in autoDownloadsToCancel) {
-      final cancelToken = _cancelTokens[episodeId];
-      if (cancelToken != null && !cancelToken.isCancelled) {
-        cancelToken.cancel('New episode started playing');
+    for (final download in _activeDownloads.values) {
+      if (download.type == DownloadType.auto && !download.token.isCancelled) {
+        download.token.cancel('New episode started playing');
       }
     }
   }
 
   Future<void> deleteDownload(String episodeId) async {
     // Cancel any ongoing download first
-    final cancelToken = _cancelTokens[episodeId];
+    final cancelToken = _activeDownloads[episodeId]?.token;
     if (cancelToken != null && !cancelToken.isCancelled) {
       cancelToken.cancel('Download deleted by user');
     }
 
-    final episode = _downloadedEpisodes[episodeId];
-    if (episode != null) {
-      try {
-        await LocalFileStore.deleteFile(episode.localPath);
-      } catch (e) {
-        debugPrint('Error deleting file: $e');
+    await _withIndex(() async {
+      final episode = _downloadedEpisodes[episodeId];
+      if (episode != null && await _removeDownload(episode)) {
+        await _saveDownloadedEpisodes();
+        notifyListeners();
       }
-
-      _downloadedEpisodes.remove(episodeId);
-      _downloadProgress.remove(episodeId);
-      await _saveDownloadedEpisodes();
-      notifyListeners();
-    }
+    });
   }
 
   Future<void> deleteAllDownloads() async {
     // Cancel all ongoing downloads
-    for (final entry in _cancelTokens.entries) {
-      if (!entry.value.isCancelled) {
-        entry.value.cancel('All downloads deleted');
+    for (final download in _activeDownloads.values) {
+      if (!download.token.isCancelled) {
+        download.token.cancel('All downloads deleted');
       }
     }
-    _cancelTokens.clear();
-
-    for (final episode in _downloadedEpisodes.values) {
-      try {
-        await LocalFileStore.deleteFile(episode.localPath);
-      } catch (e) {
-        debugPrint('Error deleting file: $e');
+    await _withIndex(() async {
+      for (final episode in _downloadedEpisodes.values.toList()) {
+        await _removeDownload(episode);
       }
+      _downloadProgress.clear();
+      await _saveDownloadedEpisodes();
+      notifyListeners();
+    });
+  }
+
+  Future<bool> _removeDownload(DownloadedEpisode episode) async {
+    try {
+      await LocalFileStore.deleteFile(episode.localPath);
+    } catch (e) {
+      debugPrint('Error deleting file: $e');
+      return false;
     }
 
-    _downloadedEpisodes.clear();
-    _downloadProgress.clear();
-    await _saveDownloadedEpisodes();
-    notifyListeners();
+    _downloadedEpisodes.remove(episode.episodeId);
+    _downloadProgress.remove(episode.episodeId);
+    return true;
   }
 
   DownloadStatus getDownloadStatus(String episodeId) {
@@ -350,19 +425,64 @@ class DownloadService extends ChangeNotifier {
     return _downloadProgress[episodeId]?.progress ?? 0.0;
   }
 
-  Future<void> cleanupOldDownloads({int maxAgeDays = 30}) async {
-    final now = DateTime.now();
-    final toDelete = <String>[];
+  Future<void> evictAutoDownloadsForSpace({
+    int bytesNeeded = 0,
+    int maxBytes = maxStorageBytes,
+  }) {
+    return _withIndex(() async {
+      if (await _evictAutoDownloads(
+          bytesNeeded: bytesNeeded, maxBytes: maxBytes)) {
+        await _saveDownloadedEpisodes();
+        notifyListeners();
+      }
+    });
+  }
 
-    for (final entry in _downloadedEpisodes.entries) {
-      final age = now.difference(entry.value.downloadedAt);
-      if (age.inDays > maxAgeDays) {
-        toDelete.add(entry.key);
+  Future<bool> _evictAutoDownloads({
+    int bytesNeeded = 0,
+    required int maxBytes,
+    String? protectedEpisodeId,
+  }) async {
+    var usedBytes = totalDownloadedBytes;
+    if (usedBytes + bytesNeeded <= maxBytes) return false;
+
+    final candidates = _downloadedEpisodes.values
+        .where((episode) =>
+            episode.type == DownloadType.auto &&
+            episode.episodeId != protectedEpisodeId)
+        .toList()
+      ..sort((a, b) => a.lastAccessedAt.compareTo(b.lastAccessedAt));
+
+    var removed = false;
+    for (final episode in candidates) {
+      if (usedBytes + bytesNeeded <= maxBytes) break;
+      if (await _removeDownload(episode)) {
+        usedBytes -= episode.fileSize;
+        removed = true;
       }
     }
+    return removed;
+  }
 
-    for (final episodeId in toDelete) {
-      await deleteDownload(episodeId);
-    }
+  Future<void> cleanupOldDownloads({
+    int maxAgeDays = 30,
+    bool includeManual = false,
+  }) {
+    return _withIndex(() async {
+      final cutoff = DateTime.now().subtract(Duration(days: maxAgeDays));
+      final expired = _downloadedEpisodes.values
+          .where((episode) =>
+              (includeManual || episode.type == DownloadType.auto) &&
+              episode.downloadedAt.isBefore(cutoff))
+          .toList();
+      var removed = false;
+      for (final episode in expired) {
+        if (await _removeDownload(episode)) removed = true;
+      }
+      if (removed) {
+        await _saveDownloadedEpisodes();
+        notifyListeners();
+      }
+    });
   }
 }

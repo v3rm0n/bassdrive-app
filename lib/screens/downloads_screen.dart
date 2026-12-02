@@ -22,7 +22,6 @@ class DownloadsScreen extends StatefulWidget {
 }
 
 class _DownloadsScreenState extends State<DownloadsScreen> {
-  static const int _maxStorageBytes = 2 * 1024 * 1024 * 1024; // 2 GB limit
   final DownloadService _downloadService = DownloadService();
 
   @override
@@ -125,7 +124,9 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
         .toList()
       ..sort((a, b) => b.downloadedAt.compareTo(a.downloadedAt));
     final totalBytes = _downloadService.totalDownloadedBytes;
-    final usageRatio = (totalBytes / _maxStorageBytes).clamp(0.0, 1.0);
+    final usageRatio =
+        (totalBytes / DownloadService.maxStorageBytes).clamp(0.0, 1.0);
+    final storageLimit = _formatStorageSize(DownloadService.maxStorageBytes);
 
     return Scaffold(
       appBar: AppBar(
@@ -189,7 +190,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            '${downloadedEpisodes.length} episodes / ${_formatStorageSize(totalBytes)} of 2.0 GB',
+                            '${downloadedEpisodes.length} episodes / ${_formatStorageSize(totalBytes)} of $storageLimit',
                             style: theme.textTheme.titleSmall,
                           ),
                         ],
@@ -204,9 +205,27 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                     value: usageRatio,
                     minHeight: 5,
                     backgroundColor: AppColors.outline,
-                    color: usageRatio > 0.85
-                        ? AppColors.onAir
-                        : AppColors.signal,
+                    color:
+                        usageRatio > 0.85 ? AppColors.onAir : AppColors.signal,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xxs),
+                ValueListenableBuilder<bool>(
+                  valueListenable: widget.storageService.autoDownloadListenable,
+                  builder: (context, enabled, _) => Material(
+                    type: MaterialType.transparency,
+                    child: SwitchListTile(
+                      value: enabled,
+                      onChanged: widget.storageService.setAutoDownloadEnabled,
+                      activeThumbColor: AppColors.onSignal,
+                      activeTrackColor: AppColors.signal,
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: Text(
+                        'Auto-cache played episodes',
+                        style: theme.textTheme.labelLarge,
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -247,7 +266,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                             ),
                             const SizedBox(height: AppSpacing.xs),
                             Text(
-                              'Episodes you play will be automatically downloaded for offline listening.',
+                              'Download archived episodes for offline listening, or enable auto-caching above.',
                               textAlign: TextAlign.center,
                               style: theme.textTheme.bodyMedium,
                             ),
@@ -314,6 +333,42 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                                   ),
                                 ),
                               ),
+                              if (downloaded.type == DownloadType.auto) ...[
+                                const SizedBox(width: AppSpacing.xxs),
+                                Tooltip(
+                                  message: 'Keep downloaded',
+                                  child: InkWell(
+                                    borderRadius:
+                                        BorderRadius.circular(AppRadii.pill),
+                                    onTap: () =>
+                                        _downloadService.downloadEpisode(
+                                      episode,
+                                      type: DownloadType.manual,
+                                    ),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 7,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.surfaceRaised,
+                                        borderRadius: BorderRadius.circular(
+                                            AppRadii.pill),
+                                        border: Border.all(
+                                            color: AppColors.outline),
+                                      ),
+                                      child: Text(
+                                        'AUTO',
+                                        style: AppTypography.kicker(
+                                          size: 9,
+                                          letterSpacing: 0.6,
+                                          color: AppColors.textSecondary,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                               const SizedBox(width: 4),
                               IconButton(
                                 icon: const Icon(Icons.delete_outline),

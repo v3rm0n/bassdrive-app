@@ -9,6 +9,7 @@ class StorageService {
   static const String _favouritesKey = 'favourite_episodes';
   static const String _liveStreamTimeKey = 'live_stream_listening_time';
   static const String _archivesTimeKey = 'archives_listening_time';
+  static const String _autoDownloadEnabledKey = 'auto_download_enabled';
 
   static final StorageService _instance = StorageService._internal();
   factory StorageService() => _instance;
@@ -18,9 +19,13 @@ class StorageService {
   Set<String>? _favouritesCache;
   Set<String>? _completedCache;
   final ValueNotifier<int> _favouritesVersion = ValueNotifier<int>(0);
+  final ValueNotifier<bool> _autoDownloadEnabled = ValueNotifier<bool>(false);
 
   /// Notifies listeners whenever the saved favourites set changes.
   ValueListenable<int> get favouritesListenable => _favouritesVersion;
+
+  bool get autoDownloadEnabled => _autoDownloadEnabled.value;
+  ValueListenable<bool> get autoDownloadListenable => _autoDownloadEnabled;
 
   bool get isInitialized => _prefs != null;
 
@@ -28,6 +33,16 @@ class StorageService {
     _prefs = await SharedPreferences.getInstance();
     _favouritesCache = (_prefs!.getStringList(_favouritesKey) ?? []).toSet();
     _completedCache = (_prefs!.getStringList(_completedKey) ?? []).toSet();
+    _autoDownloadEnabled.value =
+        _prefs!.getBool(_autoDownloadEnabledKey) ?? false;
+  }
+
+  Future<void> setAutoDownloadEnabled(bool enabled) async {
+    if (_prefs == null) await initialize();
+
+    await _prefs!.setBool(_autoDownloadEnabledKey, enabled);
+    _autoDownloadEnabled.value =
+        _prefs!.getBool(_autoDownloadEnabledKey) ?? false;
   }
 
   Set<String> _ensureFavouritesCache() {
@@ -175,6 +190,8 @@ class StorageService {
     _favouritesCache?.clear();
     _completedCache?.clear();
     await _prefs!.clear();
+    _autoDownloadEnabled.value =
+        _prefs!.getBool(_autoDownloadEnabledKey) ?? false;
     _favouritesVersion.value++;
   }
 

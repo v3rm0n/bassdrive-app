@@ -45,6 +45,11 @@ void main() {
     await tester.tap(find.text('Downloads'));
     await tester.pumpAndSettle();
     expect(find.text('No Downloads'), findsOneWidget);
+    final autoCache = find.text('Auto-cache played episodes');
+    expect(StorageService().autoDownloadEnabled, isFalse);
+    await tester.tap(autoCache);
+    await tester.pumpAndSettle();
+    expect(StorageService().autoDownloadEnabled, isTrue);
     await tester.pumpWidget(const SizedBox());
     pendingApi._completer.completeError(Exception('late response'));
     await tester.pump();

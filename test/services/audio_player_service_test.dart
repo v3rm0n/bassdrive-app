@@ -41,9 +41,41 @@ void main() {
   });
   tearDown(() => service.dispose());
 
+  test('the opt-in is persisted, observable, and cleared with app state',
+      () async {
+    final storage = StorageService();
+    final changes = <bool>[];
+    void listener() => changes.add(storage.autoDownloadListenable.value);
+    storage.autoDownloadListenable.addListener(listener);
+    addTearDown(() => storage.autoDownloadListenable.removeListener(listener));
+
+    await storage.setAutoDownloadEnabled(true);
+    expect(
+        (await SharedPreferences.getInstance())
+            .getBool('auto_download_enabled'),
+        isTrue);
+    await storage.initialize();
+    expect(storage.autoDownloadEnabled, isTrue);
+
+    await storage.clearAllAppState();
+    expect(storage.autoDownloadEnabled, isFalse);
+    expect(changes, [true, false]);
+  });
+
+  test('archive playback leaves auto-download off by default', () async {
+    expect(StorageService().autoDownloadEnabled, isFalse);
+    downloads.local.complete(null);
+
+    await service.playEpisode(episode);
+
+    expect(backend.loaded, Uri.parse(episode.encodedUrl));
+    expect(downloads.autoDownloads, isEmpty);
+  });
+
   test(
       'archive playback queues its download without waiting for the audio to finish',
       () async {
+    await StorageService().setAutoDownloadEnabled(true);
     final lookup =
         service.playEpisode(episode, startPosition: const Duration(minutes: 4));
     downloads.local.complete(null);
@@ -68,6 +100,7 @@ void main() {
   test(
       'offline playback restores the saved position without a network download',
       () async {
+    await StorageService().setAutoDownloadEnabled(true);
     const resume = Duration(minutes: 12);
     await saveProgress(resume);
     downloads.local.complete('/offline/mix.mp3');

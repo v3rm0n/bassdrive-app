@@ -229,7 +229,10 @@ class AudioPlayerService extends ChangeNotifier {
       _changingSource = false;
       unawaited(_play(request));
       _updatePlayerState(_player.processingState, _player.playing);
-      if (episode != null && localPath == null && DownloadService.isSupported) {
+      if (episode != null &&
+          localPath == null &&
+          DownloadService.isSupported &&
+          _storageService.autoDownloadEnabled) {
         unawaited(
             _downloadService.downloadEpisode(episode, type: DownloadType.auto));
       }
