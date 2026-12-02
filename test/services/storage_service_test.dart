@@ -10,6 +10,33 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final storage = StorageService();
 
+  test('end-of-episode behavior persists, notifies and resets to Stop',
+      () async {
+    SharedPreferences.setMockInitialValues({
+      'end_of_episode_behavior': 'unknown',
+    });
+    await storage.initialize();
+    expect(storage.endOfEpisodeBehavior, EndOfEpisodeBehavior.stop);
+
+    final changes = <EndOfEpisodeBehavior>[];
+    final setting = storage.endOfEpisodeBehaviorListenable;
+    void listener() => changes.add(setting.value);
+    setting.addListener(listener);
+    addTearDown(() => setting.removeListener(listener));
+
+    await storage.setEndOfEpisodeBehavior(EndOfEpisodeBehavior.nextInShow);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    expect(prefs.getString('end_of_episode_behavior'), 'nextInShow');
+    await storage.initialize();
+    expect(storage.endOfEpisodeBehavior, EndOfEpisodeBehavior.nextInShow);
+
+    await storage.clearAllAppState();
+    expect(prefs.containsKey('end_of_episode_behavior'), isFalse);
+    expect(storage.endOfEpisodeBehavior, EndOfEpisodeBehavior.stop);
+    expect(changes, [EndOfEpisodeBehavior.nextInShow, EndOfEpisodeBehavior.stop]);
+  });
+
   test('the archive cache can be saved, loaded and cleared with app state',
       () async {
     SharedPreferences.setMockInitialValues({});

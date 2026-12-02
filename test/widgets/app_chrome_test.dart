@@ -23,6 +23,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart' as audio;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/fake_player_queue.dart';
+
 void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
@@ -344,12 +346,16 @@ void main() {
   ) async {
     final api = _PendingApiService();
     final storage = StorageService();
-    await storage.saveCachedArchive(
-      _archiveResponse({'Monday': 'Saved Monday', 'Friday': 'Saved Friday'}),
+    final player = _FakeAudioPlayerService();
+    final cached = _archiveResponse(
+      {'Monday': 'Saved Monday', 'Friday': 'Saved Friday'},
+      live: 'https://example.com/cached-live',
     );
+    await storage.saveCachedArchive(cached);
 
-    await tester.pumpWidget(_archiveTestApp(api));
+    await tester.pumpWidget(_archiveTestApp(api, player: player));
     await tester.pumpAndSettle();
+    expect(player.registeredLiveStreamUrl, cached.live);
     await tester.tap(find.text('Archive'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Fri'));
@@ -362,6 +368,7 @@ void main() {
     });
     api._completer.complete(fresh);
     await tester.pumpAndSettle();
+    expect(player.registeredLiveStreamUrl, fresh.live);
     expect(find.text('Fresh Friday'), findsOneWidget);
     expect(find.text('Saved Friday'), findsNothing);
     await (await SharedPreferences.getInstance()).reload();
@@ -951,8 +958,12 @@ class _IdleAudioBackend extends Fake implements audio.AudioPlayer {
   Future<void> dispose() async {}
 }
 
-ApiResponse _archiveResponse(Map<String, String?> showsByDay) => ApiResponse(
-      live: 'https://example.com/live',
+ApiResponse _archiveResponse(
+  Map<String, String?> showsByDay, {
+  String live = 'https://example.com/live',
+}) =>
+    ApiResponse(
+      live: live,
       updated: DateTime.utc(2026, 3, 19),
       archive: {
         for (final MapEntry(key: day, value: showName) in showsByDay.entries)
@@ -1024,8 +1035,7 @@ class _FailingApiService extends ApiService {
   }
 }
 
-class _FakeAudioPlayerService extends ChangeNotifier
-    implements AudioPlayerService {
+class _FakeAudioPlayerService extends ChangeNotifier with FakePlayerQueue {
   String? _icyTitle;
   String? _fallbackTitle;
 
@@ -1104,7 +1114,11 @@ class _FakeAudioPlayerService extends ChangeNotifier
   Future<void> play() async {}
 
   @override
-  Future<void> playEpisode(Episode episode, {Duration? startPosition}) async {
+  Future<void> playEpisode(
+    Episode episode, {
+    Duration? startPosition,
+    List<Episode>? showEpisodes,
+  }) async {
     isLive = false;
     currentEpisode = episode;
     episodeStarts++;

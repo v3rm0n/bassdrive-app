@@ -49,7 +49,10 @@ class _ShowDetailScreenState extends State<ShowDetailScreen> {
   Future<void> _playLatest() async {
     if (widget.show.episodes.isEmpty) return;
     final latest = widget.show.episodes.first;
-    await widget.playerService.playEpisode(latest);
+    await widget.playerService.playEpisode(
+      latest,
+      showEpisodes: widget.show.episodes,
+    );
     if (!mounted) return;
     if (ModalRoute.of(context)?.isCurrent == true) {
       Navigator.pop(context);

@@ -5,6 +5,14 @@ import '../services/download_service.dart';
 import '../services/storage_service.dart';
 import '../ui/theme/app_theme_tokens.dart';
 
+extension EndOfEpisodeBehaviorLabel on EndOfEpisodeBehavior {
+  String get label => switch (this) {
+        EndOfEpisodeBehavior.stop => 'Stop',
+        EndOfEpisodeBehavior.nextInShow => 'Next in show',
+        EndOfEpisodeBehavior.handoffToLive => 'Switch to live',
+      };
+}
+
 Future<void> showSettingsSheet(
   BuildContext context, {
   required StorageService storageService,
@@ -14,6 +22,7 @@ Future<void> showSettingsSheet(
     backgroundColor: AppColors.surface,
     showDragHandle: true,
     useSafeArea: true,
+    isScrollControlled: true,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadii.xl)),
     ),
@@ -45,6 +54,25 @@ Future<void> showSettingsSheet(
                   activeTrackColor: AppColors.signal,
                 ),
               ),
+            ValueListenableBuilder<EndOfEpisodeBehavior>(
+              valueListenable: storageService.endOfEpisodeBehaviorListenable,
+              builder: (context, behavior, _) => ListTile(
+                title: const Text('When episode ends'),
+                trailing: DropdownButton<EndOfEpisodeBehavior>(
+                  value: behavior,
+                  underline: const SizedBox.shrink(),
+                  items: [
+                    for (final option in EndOfEpisodeBehavior.values)
+                      DropdownMenuItem(value: option, child: Text(option.label)),
+                  ],
+                  onChanged: (option) async {
+                    if (option != null) {
+                      await storageService.setEndOfEpisodeBehavior(option);
+                    }
+                  },
+                ),
+              ),
+            ),
             ListTile(
               leading: const Icon(Icons.bar_chart),
               title: const Text('Listening stats'),

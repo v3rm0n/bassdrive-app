@@ -325,6 +325,103 @@ class _FullPlayerState extends State<FullPlayer> {
     }
   }
 
+  void _showUpNextSheet() {
+    final player = widget.playerService;
+    final storage = widget.storageService;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      showDragHandle: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadii.xl)),
+      ),
+      builder: (context) => SafeArea(
+        top: false,
+        child: ListenableBuilder(
+          listenable: player,
+          builder: (context, _) {
+            final queue = player.queue;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('Up Next', style: AppTypography.display(size: 28)),
+                      if (queue.isNotEmpty)
+                        TextButton(
+                          onPressed: player.clearQueue,
+                          child: const Text('Clear'),
+                        ),
+                    ],
+                  ),
+                ),
+                if (queue.isEmpty)
+                  ValueListenableBuilder<EndOfEpisodeBehavior>(
+                    valueListenable: storage.endOfEpisodeBehaviorListenable,
+                    builder: (context, behavior, _) => ListTile(
+                      title: const Text('The queue is empty'),
+                      subtitle: Text('When episode ends · ${behavior.label}'),
+                    ),
+                  )
+                else
+                  Flexible(
+                    child: ReorderableListView.builder(
+                      shrinkWrap: true,
+                      buildDefaultDragHandles: false,
+                      padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                      itemCount: queue.length,
+                      // The service accepts the original insertion index.
+                      onReorderItem: (oldIndex, newIndex) => player.reorderQueue(
+                        oldIndex,
+                        newIndex > oldIndex ? newIndex + 1 : newIndex,
+                      ),
+                      itemBuilder: (context, index) {
+                        final episode = queue[index];
+                        return ListTile(
+                          key: ValueKey(episode.id),
+                          title: Text(
+                            episode.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            episode.show,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onTap: () => player.playQueuedAt(index),
+                          leading: ReorderableDragStartListener(
+                            index: index,
+                            child: const Tooltip(
+                              message: 'Reorder episode',
+                              child: Icon(
+                                Icons.drag_handle,
+                                color: AppColors.textMuted,
+                              ),
+                            ),
+                          ),
+                          trailing: IconButton(
+                            icon: const Icon(Icons.close),
+                            tooltip: 'Remove from queue',
+                            onPressed: () => player.removeFromQueueAt(index),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -358,6 +455,8 @@ class _FullPlayerState extends State<FullPlayer> {
       _ => 'BROADCAST DECK',
     };
 
+    final queueCount = widget.playerService.queue.length;
+    final compactHeader = isArchive && MediaQuery.sizeOf(context).width < 460;
     return Scaffold(
       body: SafeArea(
         child: Column(
@@ -386,8 +485,10 @@ class _FullPlayerState extends State<FullPlayer> {
                             side: const BorderSide(color: AppColors.onAir),
                             shape: const StadiumBorder(),
                             minimumSize: const Size(0, 36),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: AppSpacing.xs,
+                            padding: EdgeInsets.symmetric(
+                              horizontal: compactHeader
+                                  ? AppSpacing.xxs
+                                  : AppSpacing.xs,
                             ),
                           ),
                         )
@@ -429,42 +530,64 @@ class _FullPlayerState extends State<FullPlayer> {
                             ],
                           ),
                         ),
-                  Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      _buildSleepTimerButton(context),
-                      if (isArchive) ...[
+                  IconButtonTheme(
+                    data: compactHeader
+                        ? IconButtonThemeData(
+                            style: IconButton.styleFrom(
+                              minimumSize: const Size(40, 48),
+                              padding: EdgeInsets.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                          )
+                        : IconButtonTheme.of(context),
+                    child: Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        _buildSleepTimerButton(context),
                         IconButton(
-                          icon: Icon(
-                            _isFavourite
-                                ? Icons.favorite
-                                : Icons.favorite_border,
-                            color: _isFavourite
-                                ? AppColors.signal
-                                : AppColors.textSecondary,
+                          tooltip: 'Up Next',
+                          onPressed: _showUpNextSheet,
+                          icon: Badge.count(
+                            count: queueCount,
+                            isLabelVisible: queueCount > 0,
+                            backgroundColor: AppColors.signal,
+                            textColor: AppColors.onSignal,
+                            child: const Icon(Icons.queue_music_rounded),
                           ),
-                          onPressed: _toggleFavourite,
-                          tooltip: _isFavourite
-                              ? 'Remove from favourites'
-                              : 'Add to favourites',
                         ),
-                        if (DownloadService.isSupported)
-                          _buildDownloadButton(currentEpisode),
+                        if (isArchive) ...[
+                          IconButton(
+                            icon: Icon(
+                              _isFavourite
+                                  ? Icons.favorite
+                                  : Icons.favorite_border,
+                              color: _isFavourite
+                                  ? AppColors.signal
+                                  : AppColors.textSecondary,
+                            ),
+                            onPressed: _toggleFavourite,
+                            tooltip: _isFavourite
+                                ? 'Remove from favourites'
+                                : 'Add to favourites',
+                          ),
+                          if (DownloadService.isSupported)
+                            _buildDownloadButton(currentEpisode),
+                        ],
+                        IconButton(
+                          icon: const Icon(Icons.bar_chart),
+                          onPressed: _showStats,
+                          tooltip: 'Listening stats',
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.settings_outlined),
+                          onPressed: () => showSettingsSheet(
+                            context,
+                            storageService: widget.storageService,
+                          ),
+                          tooltip: 'Settings',
+                        ),
                       ],
-                      IconButton(
-                        icon: const Icon(Icons.bar_chart),
-                        onPressed: _showStats,
-                        tooltip: 'Listening stats',
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.settings_outlined),
-                        onPressed: () => showSettingsSheet(
-                          context,
-                          storageService: widget.storageService,
-                        ),
-                        tooltip: 'Settings',
-                      ),
-                    ],
+                    ),
                   ),
                 ],
               ),

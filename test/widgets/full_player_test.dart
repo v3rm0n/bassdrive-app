@@ -6,15 +6,137 @@ import 'package:bassdrive_radio/services/download_service.dart';
 import 'package:bassdrive_radio/services/storage_service.dart';
 import 'package:bassdrive_radio/ui/theme/app_theme_tokens.dart';
 import 'package:bassdrive_radio/utils/theme.dart';
+import 'package:bassdrive_radio/widgets/episode_list_item.dart';
 import 'package:bassdrive_radio/widgets/full_player.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/fake_player_queue.dart';
+
 void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     await StorageService().initialize();
+  });
+
+  testWidgets('episode menus feed the Up Next sheet and its queue controls',
+      (tester) async {
+    final player = _FakeAudioPlayerService();
+    final storage = StorageService();
+    final episodes = [
+      for (final name in ['First mix', 'Second mix', 'Third mix'])
+        Episode(
+          name: name,
+          show: 'Archive show',
+          url: 'https://example.com/${Uri.encodeComponent(name)}',
+          encodedUrl: 'https://example.com/${Uri.encodeComponent(name)}',
+        ),
+    ];
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.darkTheme,
+      home: Scaffold(
+        body: Column(
+          children: [
+            for (final episode in episodes)
+              EpisodeListItem(
+                episode: episode,
+                playerService: player,
+                storageService: storage,
+              ),
+          ],
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    final menus = find.byTooltip('More options');
+    for (final (index, action) in [
+      (0, 'Add to queue'),
+      (1, 'Add to queue'),
+      (2, 'Add to queue'),
+      (1, 'Play next'),
+    ]) {
+      await tester.tap(menus.at(index));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(action));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Playing next'), findsOneWidget);
+    expect(player.queue, [episodes[1], episodes[0], episodes[2]]);
+
+    await _pumpDownloadPlayer(tester, player, _FakeDownloadService());
+    await tester.pumpAndSettle();
+    final upNext = find.byTooltip('Up Next');
+    expect(find.descendant(of: upNext, matching: find.text('3')), findsOne);
+    await tester.tap(upNext);
+    await tester.pumpAndSettle();
+    expect(find.text('Up Next'), findsOneWidget);
+
+    Finder queueRow(Episode episode) => find.ancestor(
+          of: find.text(episode.title),
+          matching: find.byType(ListTile),
+        );
+    final firstHandle = find.descendant(
+      of: queueRow(episodes[1]),
+      matching: find.byTooltip('Reorder episode'),
+    );
+    final drag = await tester.startGesture(tester.getCenter(firstHandle));
+    await drag.moveBy(const Offset(0, 40));
+    await tester.pumpAndSettle();
+    await drag.moveBy(const Offset(0, 110));
+    await tester.pumpAndSettle();
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(player.queue, [episodes[0], episodes[1], episodes[2]]);
+
+    await tester.tap(find.descendant(
+      of: queueRow(episodes[2]),
+      matching: find.byTooltip('Remove from queue'),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text(episodes[2].title), findsNothing);
+    expect(player.queue, [episodes[0], episodes[1]]);
+
+    await tester.tap(find.text(episodes[0].title));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(player.currentEpisode, episodes[0]);
+    expect(player.queue, [episodes[1]]);
+
+    await tester.tap(find.text('Clear'));
+    await tester.pump();
+    expect(player.queue, isEmpty);
+    expect(find.text('The queue is empty'), findsOneWidget);
+    expect(find.text('When episode ends · Stop'), findsOneWidget);
+    await storage.setEndOfEpisodeBehavior(EndOfEpisodeBehavior.handoffToLive);
+    await tester.pump();
+    expect(find.text('When episode ends · Switch to live'), findsOneWidget);
+  });
+
+  testWidgets('Settings selects and reflects when an episode ends',
+      (tester) async {
+    final storage = StorageService();
+    await _pumpDownloadPlayer(
+      tester,
+      _FakeAudioPlayerService(),
+      _FakeDownloadService(),
+    );
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('When episode ends'), findsOneWidget);
+    final dropdown = find.byType(DropdownButton<EndOfEpisodeBehavior>);
+    expect(find.descendant(of: dropdown, matching: find.text('Stop')), findsOne);
+    await tester.tap(dropdown);
+    await tester.pumpAndSettle();
+    expect(find.text('Next in show'), findsOneWidget);
+    expect(find.text('Switch to live'), findsOneWidget);
+    await tester.tap(find.text('Next in show'));
+    await tester.pumpAndSettle();
+
+    expect(storage.endOfEpisodeBehavior, EndOfEpisodeBehavior.nextInShow);
+    expect(tester.widget<DropdownButton<EndOfEpisodeBehavior>>(dropdown).value,
+        EndOfEpisodeBehavior.nextInShow);
   });
 
   testWidgets('sleep timer selects a preset, extends it, and turns it off',
@@ -557,8 +679,7 @@ class _FakeDownloadService extends ChangeNotifier implements DownloadService {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _FakeAudioPlayerService extends ChangeNotifier
-    implements AudioPlayerService {
+class _FakeAudioPlayerService extends ChangeNotifier with FakePlayerQueue {
   _FakeAudioPlayerService({
     PlayerState state = PlayerState.idle,
     bool isLive = false,
@@ -668,7 +789,11 @@ class _FakeAudioPlayerService extends ChangeNotifier
   }
 
   @override
-  Future<void> playEpisode(Episode episode, {Duration? startPosition}) async {
+  Future<void> playEpisode(
+    Episode episode, {
+    Duration? startPosition,
+    List<Episode>? showEpisodes,
+  }) async {
     _currentEpisode = episode;
     _isLive = false;
     _position = startPosition ?? Duration.zero;

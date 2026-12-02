@@ -6,6 +6,8 @@ import '../models/api_response.dart';
 import '../models/episode.dart';
 import '../models/listening_progress.dart';
 
+enum EndOfEpisodeBehavior { stop, nextInShow, handoffToLive }
+
 class StorageService {
   static const String _progressKey = 'listening_progress';
   static const String _completedKey = 'completed_episodes';
@@ -14,6 +16,7 @@ class StorageService {
   static const String _liveStreamTimeKey = 'live_stream_listening_time';
   static const String _archivesTimeKey = 'archives_listening_time';
   static const String _autoDownloadEnabledKey = 'auto_download_enabled';
+  static const String _endOfEpisodeBehaviorKey = 'end_of_episode_behavior';
   static const String _archiveCacheKey = 'cached_archive_response';
   static const String _lastPlayedEpisodeKey = 'last_played_episode';
 
@@ -25,11 +28,12 @@ class StorageService {
   Set<String>? _favouritesCache;
   Set<String>? _completedCache;
   Set<String> _followedShowsCache = {};
-  Future<void>? _followedShowsWrite;
+  Future<void>? _appStateWrite;
   final ValueNotifier<int> _favouritesVersion = ValueNotifier<int>(0);
   final ValueNotifier<int> _followedShowsVersion = ValueNotifier<int>(0);
   final ValueNotifier<int> _progressVersion = ValueNotifier<int>(0);
   final ValueNotifier<bool> _autoDownloadEnabled = ValueNotifier<bool>(false);
+  final _endOfEpisodeBehavior = ValueNotifier(EndOfEpisodeBehavior.stop);
 
   /// Notifies listeners whenever the saved favourites set changes.
   ValueListenable<int> get favouritesListenable => _favouritesVersion;
@@ -42,6 +46,10 @@ class StorageService {
   bool get autoDownloadEnabled => _autoDownloadEnabled.value;
   ValueListenable<bool> get autoDownloadListenable => _autoDownloadEnabled;
 
+  EndOfEpisodeBehavior get endOfEpisodeBehavior => _endOfEpisodeBehavior.value;
+  ValueListenable<EndOfEpisodeBehavior> get endOfEpisodeBehaviorListenable =>
+      _endOfEpisodeBehavior;
+
   bool get isInitialized => _prefs != null;
 
   Future<void> initialize() async {
@@ -50,6 +58,11 @@ class StorageService {
     _completedCache = (_prefs!.getStringList(_completedKey) ?? []).toSet();
     _autoDownloadEnabled.value =
         _prefs!.getBool(_autoDownloadEnabledKey) ?? false;
+    final savedBehavior = _prefs!.get(_endOfEpisodeBehaviorKey);
+    _endOfEpisodeBehavior.value = EndOfEpisodeBehavior.values.firstWhere(
+      (behavior) => behavior.name == savedBehavior,
+      orElse: () => EndOfEpisodeBehavior.stop,
+    );
     final followedShows =
         (_prefs!.getStringList(_followedShowsKey) ?? []).toSet();
     if (!setEquals(_followedShowsCache, followedShows)) {
@@ -80,7 +93,7 @@ class StorageService {
   Future<void> toggleFollowShow(String showId) => _updateFollowedShow(showId);
 
   Future<void> _updateFollowedShow(String showId, {bool? followed}) {
-    return _queueFollowedShowsWrite(() async {
+    return _queueAppStateWrite(() async {
       if (_prefs == null) await initialize();
       final next = Set.of(_followedShowsCache);
       final shouldFollow = followed ?? !next.contains(showId);
@@ -95,16 +108,16 @@ class StorageService {
     });
   }
 
-  // Serialize changes to the saved set, including app-state resets.
-  Future<void> _queueFollowedShowsWrite(Future<void> Function() write) async {
-    final previous = _followedShowsWrite;
+  // Keep cached settings and followed shows in sync with app-state resets.
+  Future<void> _queueAppStateWrite(Future<void> Function() write) async {
+    final previous = _appStateWrite;
     final completion = Completer<void>();
-    _followedShowsWrite = completion.future;
+    _appStateWrite = completion.future;
     try {
       if (previous != null) await previous;
       await write();
     } finally {
-      if (_followedShowsWrite == completion.future) _followedShowsWrite = null;
+      if (_appStateWrite == completion.future) _appStateWrite = null;
       completion.complete();
     }
   }
@@ -115,6 +128,17 @@ class StorageService {
     await _prefs!.setBool(_autoDownloadEnabledKey, enabled);
     _autoDownloadEnabled.value =
         _prefs!.getBool(_autoDownloadEnabledKey) ?? false;
+  }
+
+  Future<void> setEndOfEpisodeBehavior(EndOfEpisodeBehavior behavior) {
+    return _queueAppStateWrite(() async {
+      if (_prefs == null) await initialize();
+
+      final saved =
+          await _prefs!.setString(_endOfEpisodeBehaviorKey, behavior.name);
+      if (!saved) throw StateError('Could not save end-of-episode behavior');
+      _endOfEpisodeBehavior.value = behavior;
+    });
   }
 
   Future<void> saveCachedArchive(ApiResponse response) async {
@@ -301,7 +325,7 @@ class StorageService {
 
   /// Clears ALL app state from SharedPreferences - USE WITH CAUTION
   Future<void> clearAllAppState() {
-    return _queueFollowedShowsWrite(() async {
+    return _queueAppStateWrite(() async {
       if (_prefs == null) await initialize();
 
       _favouritesCache?.clear();
@@ -310,6 +334,7 @@ class StorageService {
       _followedShowsCache.clear();
       _autoDownloadEnabled.value =
           _prefs!.getBool(_autoDownloadEnabledKey) ?? false;
+      _endOfEpisodeBehavior.value = EndOfEpisodeBehavior.stop;
       _favouritesVersion.value++;
       _progressVersion.value++;
       _followedShowsVersion.value++;

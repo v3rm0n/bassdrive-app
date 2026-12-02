@@ -257,6 +257,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final cached = await _storageService.getCachedArchive();
     if (!mounted) return;
     if (cached != null && _apiResponse == null) {
+      _playerService.setLiveStreamUrl(cached.live);
       setState(() {
         _apiResponse = cached;
         _isLoading = false;
@@ -290,6 +291,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (!mounted || requestId < _lastAppliedArchiveRequestId) return;
     _lastAppliedArchiveRequestId = requestId;
+    _playerService.setLiveStreamUrl(response.live);
     setState(() {
       _apiResponse = response;
       _isLoading = false;

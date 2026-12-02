@@ -53,6 +53,156 @@ void main() {
   });
   tearDown(() => service.dispose());
 
+  group('Up Next and episode completion', () {
+    final next = Episode(
+      name: 'Next mix',
+      show: 'Show',
+      url: 'https://example.com/next.mp3',
+      encodedUrl: 'https://example.com/next.mp3',
+    );
+    final queued = Episode(
+      name: 'Queued mix',
+      show: 'Other show',
+      url: 'https://example.com/queued.mp3',
+      encodedUrl: 'https://example.com/queued.mp3',
+    );
+    const liveUrl = 'https://example.com/live';
+    final storage = StorageService();
+
+    Future<void> completeEpisode({bool advances = false}) async {
+      final nextPlaying = Completer<void>();
+      void listener() {
+        if (service.isPlaying && !nextPlaying.isCompleted) {
+          nextPlaying.complete();
+        }
+      }
+
+      if (advances) service.addListener(listener);
+      try {
+        backend.emitState(audio.ProcessingState.completed);
+        if (advances) await nextPlaying.future;
+      } finally {
+        if (advances) service.removeListener(listener);
+      }
+    }
+
+    setUp(() => downloads.local.complete(null));
+
+    test('queue inserts, moves duplicates by ID, reorders, removes and clears',
+        () {
+      service.addToQueue(episode);
+      service.addToQueue(next);
+      final duplicate = Episode.fromJson(episode.toJson());
+      service.addToQueue(duplicate);
+      expect(service.queue, [next, duplicate]);
+
+      service.playNext(duplicate);
+      expect(service.queue, [duplicate, next]);
+      service.playNext(queued);
+      service.reorderQueue(0, 3);
+      expect(service.queue, [duplicate, next, queued]);
+      service.reorderQueue(2, 0);
+      expect(service.queue, [queued, duplicate, next]);
+      expect(() => service.queue.clear(), throwsUnsupportedError);
+
+      service.removeFromQueueAt(1);
+      expect(service.queue, [queued, next]);
+      expect(service.hasQueue, isTrue);
+      service.clearQueue();
+      expect(service.queue, isEmpty);
+      expect(service.hasQueue, isFalse);
+    });
+
+    test('playing a queued episode removes the selected item', () async {
+      service.addToQueue(next);
+      service.addToQueue(queued);
+
+      await service.playQueuedAt(1);
+
+      expect(service.currentEpisode, queued);
+      expect(backend.loaded, Uri.parse(queued.encodedUrl));
+      expect(service.queue, [next]);
+    });
+
+    test('completion advances through the queue before live handoff', () async {
+      await storage.setEndOfEpisodeBehavior(EndOfEpisodeBehavior.handoffToLive);
+      service.setLiveStreamUrl(liveUrl);
+      service.addToQueue(queued);
+      service.addToQueue(next);
+      await service.playEpisode(episode);
+
+      await completeEpisode(advances: true);
+      expect(await storage.isEpisodeCompleted(episode.id), isTrue);
+      expect(service.currentEpisode, queued);
+      expect((await storage.getLastPlayedEpisode())?.id, queued.id);
+      expect(service.queue, [next]);
+
+      await completeEpisode(advances: true);
+      expect(await storage.isEpisodeCompleted(queued.id), isTrue);
+      expect(service.currentEpisode, next);
+      expect(service.queue, isEmpty);
+      expect(service.isLive, isFalse);
+
+      await completeEpisode(advances: true);
+      expect(service.isLive, isTrue);
+      expect(backend.loaded, Uri.parse(liveUrl));
+    });
+
+    test('completion follows the supplied show order and stops at the end',
+        () async {
+      await storage.setEndOfEpisodeBehavior(EndOfEpisodeBehavior.nextInShow);
+      await service.playEpisode(episode, showEpisodes: [episode, next]);
+
+      await completeEpisode(advances: true);
+      expect(service.currentEpisode, next);
+      expect(backend.loaded, Uri.parse(next.encodedUrl));
+
+      await completeEpisode();
+      expect(service.currentEpisode, isNull);
+      expect(service.state, PlayerState.idle);
+      expect(await storage.getLastPlayedEpisode(), isNull);
+    });
+
+    test('completion can hand off to live without prior live playback',
+        () async {
+      await storage.setEndOfEpisodeBehavior(EndOfEpisodeBehavior.handoffToLive);
+      service.setLiveStreamUrl(liveUrl);
+      await service.playEpisode(episode);
+
+      await completeEpisode(advances: true);
+      expect(service.currentEpisode, isNull);
+      expect(service.isLive, isTrue);
+      expect(backend.loaded, Uri.parse(liveUrl));
+      expect(await storage.getLastPlayedEpisode(), isNull);
+    });
+
+    for (final (behavior, hasQueue) in [
+      (EndOfEpisodeBehavior.nextInShow, true),
+      (EndOfEpisodeBehavior.nextInShow, false),
+      (EndOfEpisodeBehavior.handoffToLive, false),
+    ]) {
+      test('sleep timer blocks ${behavior.name} with queue=$hasQueue', () async {
+        await storage.setEndOfEpisodeBehavior(behavior);
+        service.setLiveStreamUrl(liveUrl);
+        await service.playEpisode(episode, showEpisodes: [episode, next]);
+        if (hasQueue) service.addToQueue(queued);
+        service.setSleepTimerEndOfEpisode();
+
+        await completeEpisode();
+
+        expect(service.hasSleepTimer, isFalse);
+        expect(service.state, PlayerState.idle);
+        expect(service.currentEpisode, isNull);
+        expect(service.isLive, isFalse);
+        expect(backend.playing, isFalse);
+        expect(backend.sourceLoads, 1);
+        expect(service.queue, hasQueue ? [queued] : <Episode>[]);
+        expect(await storage.isEpisodeCompleted(episode.id), isTrue);
+        expect(await storage.getLastPlayedEpisode(), isNull);
+      });
+    }
+  });
+
   group('live metadata', () {
     const streamUrl = 'https://example.com/live';
 

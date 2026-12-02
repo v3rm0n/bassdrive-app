@@ -21,6 +21,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/fake_player_queue.dart';
+
 const _enabled = bool.fromEnvironment('SCREENSHOTS');
 
 const _schedule = {
@@ -78,7 +80,7 @@ class _Api extends ApiService {
       ApiResponse(live: 'https://example.com/live', archive: _archive);
 }
 
-class _Player extends ChangeNotifier implements AudioPlayerService {
+class _Player extends ChangeNotifier with FakePlayerQueue {
   _Player({this.isLive = false, this.isPlaying = false, this.currentEpisode});
 
   @override

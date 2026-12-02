@@ -125,7 +125,7 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
     final episode = widget.episode;
     final player = widget.playerService;
     if (player.currentEpisode?.id != episode.id || player.hasError) {
-      await player.playEpisode(episode);
+      await player.playEpisode(episode, showEpisodes: widget.show?.episodes);
       if (!mounted || player.currentEpisode?.id != episode.id) return;
       if (player.hasError) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -141,6 +141,21 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
   Future<void> _downloadEpisode() async {
     await _downloadService.downloadEpisode(widget.episode,
         type: DownloadType.manual);
+  }
+
+  void _queueEpisode(String action) {
+    final playNext = action == 'next';
+    if (playNext) {
+      widget.playerService.playNext(widget.episode);
+    } else {
+      widget.playerService.addToQueue(widget.episode);
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(playNext ? 'Playing next' : 'Added to Up Next'),
+        duration: const Duration(seconds: 2),
+      ));
   }
 
   Widget _buildDownloadButton(ThemeData theme) {
@@ -380,6 +395,17 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
                             ? AppColors.signal
                             : AppColors.textMuted,
                         onPressed: _toggleFavourite,
+                      ),
+                      PopupMenuButton<String>(
+                        tooltip: 'More options',
+                        icon: const Icon(Icons.more_vert, size: 20),
+                        iconColor: AppColors.textMuted,
+                        padding: EdgeInsets.zero,
+                        onSelected: _queueEpisode,
+                        itemBuilder: (context) => const [
+                          PopupMenuItem(value: 'next', child: Text('Play next')),
+                          PopupMenuItem(value: 'add', child: Text('Add to queue')),
+                        ],
                       ),
                     ],
                   ),

@@ -23,7 +23,11 @@ class AudioPlayerService extends ChangeNotifier {
 
   PlayerState _state = PlayerState.idle;
   Episode? _currentEpisode;
+  List<Episode>? _showContext;
+  final _queue = <Episode>[];
+  // Keep the advertised stream separate from the URL of an active session.
   String? _liveStreamUrl;
+  String? _activeLiveStreamUrl;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
   bool _isLive = false;
@@ -164,15 +168,16 @@ class AudioPlayerService extends ChangeNotifier {
         playing ? PlayerState.playing : PlayerState.paused,
       ProcessingState.completed || ProcessingState.idle => PlayerState.idle,
     };
-    if (processing == ProcessingState.completed) {
-      final episode = _currentEpisode;
+    final episode = _currentEpisode;
+    if (processing == ProcessingState.completed && episode != null) {
       final pauseOnCompletion = _sleepTimerEndOfEpisode;
       _sleepTimerEndOfEpisode = false;
       _stopListeningTimeTracking();
-      unawaited(_storageService.clearLastPlayedEpisode());
-      if (episode != null) {
-        unawaited(_storageService.markEpisodeCompleted(episode.id));
+      unawaited(_storageService.markEpisodeCompleted(episode.id));
+      if (!pauseOnCompletion && _continueAfterEpisode(episode)) {
+        return;
       }
+      unawaited(_storageService.clearLastPlayedEpisode());
       _currentEpisode = null;
       _isLive = false;
       _icyNowPlaying = null;
@@ -184,6 +189,29 @@ class AudioPlayerService extends ChangeNotifier {
       _stopListeningTimeTracking();
     }
     notifyListeners();
+  }
+
+  bool _continueAfterEpisode(Episode episode) {
+    if (hasQueue) {
+      unawaited(playQueuedAt(0));
+      return true;
+    }
+
+    final behavior = _storageService.endOfEpisodeBehavior;
+    final showContext = _showContext;
+    if (behavior == EndOfEpisodeBehavior.nextInShow && showContext != null) {
+      final index = showContext.indexWhere((item) => item.id == episode.id);
+      if (index >= 0 && index + 1 < showContext.length) {
+        unawaited(playEpisode(showContext[index + 1], showEpisodes: showContext));
+        return true;
+      }
+    }
+    final liveUrl = _liveStreamUrl;
+    if (behavior == EndOfEpisodeBehavior.handoffToLive && liveUrl != null) {
+      unawaited(playLiveStream(liveUrl));
+      return true;
+    }
+    return false;
   }
 
   void _reportError(Object error) {
@@ -201,7 +229,7 @@ class AudioPlayerService extends ChangeNotifier {
   }
 
   void _scheduleLiveReconnect(Object error) {
-    final url = _liveStreamUrl;
+    final url = _activeLiveStreamUrl;
     if (!_isLive || !_liveActive || url == null || _reconnectTimer != null) {
       return;
     }
@@ -274,6 +302,39 @@ class AudioPlayerService extends ChangeNotifier {
   bool get isLive => _isLive;
   bool get isReconnecting => _isReconnecting;
   AudioHandler get mediaHandler => _mediaHandler;
+
+  List<Episode> get queue => List.unmodifiable(_queue);
+  bool get hasQueue => _queue.isNotEmpty;
+
+  void addToQueue(Episode episode) {
+    _queue.removeWhere((item) => item.id == episode.id);
+    _queue.add(episode);
+    notifyListeners();
+  }
+
+  void playNext(Episode episode) {
+    _queue.removeWhere((item) => item.id == episode.id);
+    _queue.insert(0, episode);
+    notifyListeners();
+  }
+
+  void removeFromQueueAt(int index) {
+    _queue.removeAt(index);
+    notifyListeners();
+  }
+
+  void reorderQueue(int oldIndex, int newIndex) {
+    if (newIndex > oldIndex) newIndex -= 1;
+    _queue.insert(newIndex, _queue.removeAt(oldIndex));
+    notifyListeners();
+  }
+
+  void clearQueue() {
+    _queue.clear();
+    notifyListeners();
+  }
+
+  Future<void> playQueuedAt(int index) => playEpisode(_queue.removeAt(index));
 
   String? get liveNowPlaying =>
       _isLive ? (_icyNowPlaying ?? _fallbackNowPlaying) : _fallbackNowPlaying;
@@ -429,16 +490,31 @@ class AudioPlayerService extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setLiveStreamUrl(String? url) {
+    _liveStreamUrl = url;
+  }
+
   Future<void> playLiveStream(String url) {
+    setLiveStreamUrl(url);
+    return _startLivePlayback(url);
+  }
+
+  Future<void> _startLivePlayback(String url) {
     final releasePreviousSource = _isLive && (_isReconnecting || hasError);
     _clearLiveReconnect();
-    _liveStreamUrl = url;
+    _showContext = null;
+    _activeLiveStreamUrl = url;
     _liveActive = true;
     _liveNeedsReconnect = false;
     return _loadSource(url, releasePreviousSource: releasePreviousSource);
   }
 
-  Future<void> playEpisode(Episode episode, {Duration? startPosition}) {
+  Future<void> playEpisode(
+    Episode episode, {
+    Duration? startPosition,
+    List<Episode>? showEpisodes,
+  }) {
+    if (showEpisodes != null) _showContext = List.unmodifiable(showEpisodes);
     _clearLiveReconnect();
     _liveActive = false;
     _liveNeedsReconnect = false;
@@ -526,8 +602,10 @@ class AudioPlayerService extends ChangeNotifier {
       }
       _changingSource = false;
       if (_playOnSourceLoad) unawaited(_play(request));
+      if (request != _request) return;
       _updatePlayerState(_player.processingState, _player.playing);
-      if (episode != null &&
+      if (request == _request &&
+          episode != null &&
           localPath == null &&
           DownloadService.isSupported &&
           _storageService.autoDownloadEnabled) {
@@ -588,8 +666,9 @@ class AudioPlayerService extends ChangeNotifier {
   }
 
   Future<void> play() async {
-    if (_isLive && _liveNeedsReconnect && _liveStreamUrl != null) {
-      await playLiveStream(_liveStreamUrl!);
+    final activeLiveUrl = _activeLiveStreamUrl;
+    if (_isLive && _liveNeedsReconnect && activeLiveUrl != null) {
+      await _startLivePlayback(activeLiveUrl);
       return;
     }
     if (_isLive && (_isReconnecting || _changingSource)) return;
@@ -602,7 +681,7 @@ class AudioPlayerService extends ChangeNotifier {
         await playEpisode(episode, startPosition: _position);
       }
     } else if (_player.audioSource == null || hasError) {
-      if (_liveStreamUrl != null) await playLiveStream(_liveStreamUrl!);
+      if (activeLiveUrl != null) await _startLivePlayback(activeLiveUrl);
     } else {
       if (_isLive) _liveActive = true;
       await _play(_request);
@@ -663,6 +742,7 @@ class AudioPlayerService extends ChangeNotifier {
 
   Future<void> stop() async {
     final request = ++_request;
+    _showContext = null;
     _clearLiveReconnect();
     _liveActive = false;
     _liveNeedsReconnect = false;
