@@ -45,28 +45,53 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
   @override
   void initState() {
     super.initState();
-    _loadFavourites();
+    widget.storageService.favouritesListenable.addListener(_onFavouritesChanged);
+    _loadFavourites(showSpinner: true);
+  }
+
+  @override
+  void didUpdateWidget(FavouritesScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.storageService != widget.storageService) {
+      oldWidget.storageService.favouritesListenable
+          .removeListener(_onFavouritesChanged);
+      widget.storageService.favouritesListenable
+          .addListener(_onFavouritesChanged);
+      _loadFavourites(showSpinner: false);
+    } else if (oldWidget.archive != widget.archive) {
+      _loadFavourites(showSpinner: false);
+    }
   }
 
   @override
   void dispose() {
+    widget.storageService.favouritesListenable
+        .removeListener(_onFavouritesChanged);
     _searchController.dispose();
     super.dispose();
   }
 
-  Future<void> _loadFavourites() async {
-    setState(() {
-      _isLoading = true;
-    });
+  void _onFavouritesChanged() {
+    _loadFavourites(showSpinner: false);
+  }
 
-    final favouriteIds = await widget.storageService.getFavourites();
+  Future<void> _loadFavourites({bool showSpinner = false}) async {
+    if (showSpinner && mounted) {
+      setState(() {
+        _isLoading = true;
+      });
+    }
+
+    final favouriteIds = await widget.storageService.getFavouriteIds();
     final episodes = <Episode>[];
 
-    for (final dayEntry in widget.archive.entries) {
-      for (final show in dayEntry.value.shows) {
-        for (final episode in show.episodes) {
-          if (favouriteIds.contains(episode.id)) {
-            episodes.add(episode);
+    if (favouriteIds.isNotEmpty) {
+      for (final dayEntry in widget.archive.entries) {
+        for (final show in dayEntry.value.shows) {
+          for (final episode in show.episodes) {
+            if (favouriteIds.contains(episode.id)) {
+              episodes.add(episode);
+            }
           }
         }
       }
@@ -75,13 +100,17 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
     if (mounted) {
       setState(() {
         _allFavouriteEpisodes = episodes;
-        _applyFiltersAndSort();
+        if (_selectedShowFilter != null &&
+            !episodes.any((e) => e.show == _selectedShowFilter)) {
+          _selectedShowFilter = null;
+        }
+        _filteredEpisodes = _computeFilteredEpisodes();
         _isLoading = false;
       });
     }
   }
 
-  void _applyFiltersAndSort() {
+  List<Episode> _computeFilteredEpisodes() {
     var episodes = List<Episode>.from(_allFavouriteEpisodes);
 
     if (_searchQuery.isNotEmpty) {
@@ -131,30 +160,28 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
         });
     }
 
-    setState(() {
-      _filteredEpisodes = episodes;
-    });
+    return episodes;
   }
 
   void _onSearchChanged(String query) {
     setState(() {
       _searchQuery = query;
+      _filteredEpisodes = _computeFilteredEpisodes();
     });
-    _applyFiltersAndSort();
   }
 
   void _onSortChanged(SortOption sort) {
     setState(() {
       _currentSort = sort;
+      _filteredEpisodes = _computeFilteredEpisodes();
     });
-    _applyFiltersAndSort();
   }
 
   void _onShowFilterChanged(String? show) {
     setState(() {
       _selectedShowFilter = show;
+      _filteredEpisodes = _computeFilteredEpisodes();
     });
-    _applyFiltersAndSort();
   }
 
   List<String> _getUniqueShows() {

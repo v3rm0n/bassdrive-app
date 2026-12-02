@@ -35,18 +35,31 @@ class _FullPlayerState extends State<FullPlayer> {
     super.initState();
     _syncEpisodeStatus();
     widget.playerService.addListener(_syncEpisodeStatus);
+    widget.storageService.favouritesListenable
+        .addListener(_onFavouritesChanged);
     _downloadService.addListener(_onDownloadChanged);
   }
 
   @override
   void dispose() {
     widget.playerService.removeListener(_syncEpisodeStatus);
+    widget.storageService.favouritesListenable
+        .removeListener(_onFavouritesChanged);
     _downloadService.removeListener(_onDownloadChanged);
     super.dispose();
   }
 
   void _onDownloadChanged() {
     if (mounted) setState(() {});
+  }
+
+  void _onFavouritesChanged() {
+    final episodeId = widget.playerService.currentEpisode?.id;
+    if (episodeId == null || !mounted) return;
+    final fav = widget.storageService.isFavouriteSync(episodeId);
+    if (fav != _isFavourite) {
+      setState(() => _isFavourite = fav);
+    }
   }
 
   Future<void> _syncEpisodeStatus() async {

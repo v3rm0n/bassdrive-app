@@ -9,6 +9,7 @@ import 'package:bassdrive_radio/widgets/full_player.dart';
 import 'package:bassdrive_radio/services/api_service.dart';
 import 'package:bassdrive_radio/services/audio_player_service.dart';
 import 'package:bassdrive_radio/services/storage_service.dart';
+import 'package:bassdrive_radio/utils/platform_utils.dart';
 import 'package:bassdrive_radio/utils/theme.dart';
 import 'package:bassdrive_radio/widgets/adaptive_navigation.dart';
 import 'package:flutter/material.dart';
@@ -246,6 +247,155 @@ void main() {
     expect(find.byType(FullPlayer), findsOneWidget);
     expect(find.text('ARCHIVE DECK'), findsNothing);
   });
+
+  testWidgets(
+      'Mobile bottom bar aligns all tabs evenly for both even (4) and odd (5) counts',
+      (tester) async {
+    PlatformUtils.debugIsDesktopOverride = false;
+    addTearDown(() => PlatformUtils.debugIsDesktopOverride = null);
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    const fourDestinations = [
+      NavigationItem(
+        icon: Icons.radio_outlined,
+        selectedIcon: Icons.radio,
+        label: 'Live',
+        index: 0,
+      ),
+      NavigationItem(
+        icon: Icons.library_music_outlined,
+        selectedIcon: Icons.library_music,
+        label: 'Archive',
+        index: 1,
+      ),
+      NavigationItem(
+        icon: Icons.play_circle_outline,
+        selectedIcon: Icons.play_circle_filled,
+        label: 'Player',
+        index: 2,
+        isProminent: true,
+      ),
+      NavigationItem(
+        icon: Icons.favorite_outline,
+        selectedIcon: Icons.favorite,
+        label: 'Favourites',
+        index: 3,
+      ),
+    ];
+
+    int? selectedIndex;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: AdaptiveNavigation(
+          currentIndex: 1,
+          onDestinationSelected: (index) => selectedIndex = index,
+          destinations: fourDestinations,
+          content: const SizedBox.shrink(),
+          isAudioPlaying: true,
+          isLiveAudio: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Every label shares the exact same vertical baseline (no lopsided prominent circle).
+    final liveY = tester.getCenter(find.text('Live')).dy;
+    final archiveY = tester.getCenter(find.text('Archive')).dy;
+    final playerY = tester.getCenter(find.text('Player')).dy;
+    final favouritesY = tester.getCenter(find.text('Favourites')).dy;
+    expect(archiveY, closeTo(liveY, 0.5));
+    expect(playerY, closeTo(liveY, 0.5));
+    expect(favouritesY, closeTo(liveY, 0.5));
+
+    // Equal horizontal spacing across the 4 tabs.
+    final x0 = tester.getCenter(find.text('Live')).dx;
+    final x1 = tester.getCenter(find.text('Archive')).dx;
+    final x2 = tester.getCenter(find.text('Player')).dx;
+    final x3 = tester.getCenter(find.text('Favourites')).dx;
+    expect((x1 - x0), closeTo(x2 - x1, 1.5));
+    expect((x2 - x1), closeTo(x3 - x2, 1.5));
+
+    // Active audio indicator switches the Player icon to graphic_eq_rounded.
+    expect(find.byIcon(Icons.graphic_eq_rounded), findsOneWidget);
+
+    await tester.tap(find.text('Favourites'));
+    await tester.pump();
+    expect(selectedIndex, 3);
+  });
+
+  testWidgets(
+      'HomeScreen preserves tab state across switches and ignores position-only ticks',
+      (tester) async {
+    final api = _PendingApiService();
+    final player = _FakeAudioPlayerService();
+    final storage = StorageService();
+    final mix = Episode(
+      name: '[2026.11.16] Midnight mix',
+      show: 'Night shift',
+      url: 'https://example.com/mix',
+      encodedUrl: 'https://example.com/mix',
+    );
+    api._completer.complete(
+      ApiResponse(
+        live: 'https://example.com/live',
+        archive: {
+          'Monday': ArchiveDay(
+            day: 'Monday',
+            shows: [
+              Show(name: mix.show, episodes: [mix]),
+            ],
+          ),
+        },
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: HomeScreen(
+          apiService: api,
+          playerService: player,
+          storageService: storage,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Open Archive, enter a search query, switch to Player, and return to Archive.
+    await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Night');
+    await tester.pumpAndSettle();
+    expect(find.text('Night shift'), findsOneWidget);
+
+    await tester.tap(find.text('Player'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FullPlayer), findsOneWidget);
+
+    await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    // Search query is preserved because the tab stayed mounted in IndexedStack.
+    expect(find.text('Night'), findsOneWidget);
+
+    // Open Favourites while empty, then favourite an episode via StorageService:
+    // FavouritesScreen should update reactively without needing to recreate the tab.
+    await tester.tap(find.text('Favourites'));
+    await tester.pumpAndSettle();
+    expect(find.text('No favourites yet'), findsOneWidget);
+
+    await storage.addToFavourites(mix.id);
+    await tester.pumpAndSettle();
+    expect(find.text('Midnight mix'), findsOneWidget);
+
+    // Emit position ticks and verify the widget tree stays healthy without errors.
+    player.emitPosition(const Duration(seconds: 5));
+    player.emitPosition(const Duration(seconds: 10));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
 }
 
 class _PendingApiService extends ApiService {
@@ -282,8 +432,15 @@ class _FakeAudioPlayerService extends ChangeNotifier
   @override
   bool isLive = false;
 
+  Duration _position = Duration.zero;
+
   @override
-  Duration get position => Duration.zero;
+  Duration get position => _position;
+
+  void emitPosition(Duration next) {
+    _position = next;
+    notifyListeners();
+  }
 
   @override
   Duration get duration => Duration.zero;

@@ -1,4 +1,6 @@
 class Episode {
+  static final RegExp _datePattern = RegExp(r'\[(\d{4})\.(\d{2})\.(\d{2})\]');
+
   final String name;
   final String show;
   final String url;
@@ -24,36 +26,44 @@ class Episode {
     return {'name': name, 'show': show, 'url': url, 'encodedUrl': encodedUrl};
   }
 
-  String get displayName {
-    final dateMatch = RegExp(r'\[(\d{4}\.\d{2}\.\d{2})\]').firstMatch(name);
-    if (dateMatch != null) {
-      final date = dateMatch.group(1);
-      final title = name.replaceFirst(dateMatch.group(0)!, '').trim();
-      return title.isEmpty ? name : '$date - $title';
+  late final RegExpMatch? _dateMatch = _datePattern.firstMatch(name);
+
+  late final String displayName = _computeDisplayName();
+  late final DateTime? date = _computeDate();
+  late final String title = _computeTitle();
+  late final String? dateLabel = _computeDateLabel();
+
+  String _computeDisplayName() {
+    final match = _dateMatch;
+    if (match != null) {
+      final dateStr = '${match.group(1)}.${match.group(2)}.${match.group(3)}';
+      final stripped = name.replaceFirst(match.group(0)!, '').trim();
+      return stripped.isEmpty ? name : '$dateStr - $stripped';
     }
     return name;
   }
 
-  DateTime? get date {
-    final dateMatch = RegExp(r'\[(\d{4})\.(\d{2})\.(\d{2})\]').firstMatch(name);
-    if (dateMatch != null) {
-      final year = int.parse(dateMatch.group(1)!);
-      final month = int.parse(dateMatch.group(2)!);
-      final day = int.parse(dateMatch.group(3)!);
+  DateTime? _computeDate() {
+    final match = _dateMatch;
+    if (match != null) {
+      final year = int.parse(match.group(1)!);
+      final month = int.parse(match.group(2)!);
+      final day = int.parse(match.group(3)!);
       return DateTime(year, month, day);
     }
     return null;
   }
 
   /// The episode name without its leading `[yyyy.mm.dd]` date stamp.
-  String get title {
-    final stripped =
-        name.replaceFirst(RegExp(r'\[\d{4}\.\d{2}\.\d{2}\]'), '').trim();
+  String _computeTitle() {
+    final match = _dateMatch;
+    if (match == null) return name;
+    final stripped = name.replaceFirst(match.group(0)!, '').trim();
     return stripped.isEmpty ? name : stripped;
   }
 
   /// Broadcast date written out, such as "10 February 2026".
-  String? get dateLabel {
+  String? _computeDateLabel() {
     final d = date;
     if (d == null) return null;
     return '${d.day} ${monthNames[d.month - 1]} ${d.year}';

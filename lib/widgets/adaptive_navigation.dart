@@ -389,78 +389,214 @@ class _MobileLayout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final navigationTheme = Theme.of(context).extension<NavigationChromeTheme>() ??
+        NavigationChromeTheme.standard();
+
     return Scaffold(
       body: content,
       bottomNavigationBar: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (bottomDock != null) bottomDock!,
-          DecoratedBox(
-            decoration: const BoxDecoration(
-              color: AppColors.backgroundDeep,
-              border: Border(top: BorderSide(color: AppColors.outline)),
-            ),
-            child: NavigationBar(
-              selectedIndex: destinations
-                  .indexWhere((d) => d.index == currentIndex)
-                  .clamp(0, destinations.length - 1),
-              onDestinationSelected: (pos) =>
-                  onDestinationSelected(destinations[pos].index),
-              destinations: destinations
-                  .map(
-                    (d) => NavigationDestination(
-                      icon: _mobileIcon(destination: d, isSelected: false),
-                      selectedIcon:
-                          _mobileIcon(destination: d, isSelected: true),
-                      label: d.label,
-                    ),
-                  )
-                  .toList(),
-            ),
+          _MobileBottomNav(
+            currentIndex: currentIndex,
+            destinations: destinations,
+            onDestinationSelected: onDestinationSelected,
+            navigationTheme: navigationTheme,
+            isAudioPlaying: isAudioPlaying,
+            isLiveAudio: isLiveAudio,
           ),
         ],
       ),
     );
   }
+}
 
-  Widget _mobileIcon({
-    required NavigationItem destination,
-    required bool isSelected,
-  }) {
-    final icon = isSelected && destination.selectedIcon != null
-        ? destination.selectedIcon
-        : destination.icon;
-    if (!destination.isProminent) {
-      return Icon(icon);
+class _MobileBottomNav extends StatelessWidget {
+  const _MobileBottomNav({
+    required this.currentIndex,
+    required this.destinations,
+    required this.onDestinationSelected,
+    required this.navigationTheme,
+    required this.isAudioPlaying,
+    required this.isLiveAudio,
+  });
+
+  final int currentIndex;
+  final List<NavigationItem> destinations;
+  final ValueChanged<int> onDestinationSelected;
+  final NavigationChromeTheme navigationTheme;
+  final bool isAudioPlaying;
+  final bool isLiveAudio;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: AppColors.backgroundDeep,
+        border: Border(top: BorderSide(color: AppColors.outline)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.xs,
+            vertical: 6,
+          ),
+          child: Row(
+            children: [
+              for (final destination in destinations)
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: _MobileNavItem(
+                      destination: destination,
+                      isSelected: destination.index == currentIndex,
+                      activeBackground: navigationTheme.activeItemBackground,
+                      isAudioPlaying: isAudioPlaying,
+                      isLiveAudio: isLiveAudio,
+                      onTap: () => onDestinationSelected(destination.index),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MobileNavItem extends StatelessWidget {
+  const _MobileNavItem({
+    required this.destination,
+    required this.isSelected,
+    required this.activeBackground,
+    required this.isAudioPlaying,
+    required this.isLiveAudio,
+    required this.onTap,
+  });
+
+  final NavigationItem destination;
+  final bool isSelected;
+  final Color activeBackground;
+  final bool isAudioPlaying;
+  final bool isLiveAudio;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final showPlayingSignal = destination.isProminent && isAudioPlaying;
+    final signalColor = isLiveAudio ? AppColors.onAir : AppColors.signal;
+    final IconData iconData;
+    if (showPlayingSignal) {
+      iconData = Icons.graphic_eq_rounded;
+    } else if (isSelected && destination.selectedIcon != null) {
+      iconData = destination.selectedIcon!;
+    } else {
+      iconData = destination.icon;
     }
 
-    // The player tab is the one round, lit button in the bar.
-    return AnimatedContainer(
-      duration: AppMotion.regular,
-      curve: AppMotion.entranceCurve,
-      width: 44,
-      height: 44,
-      decoration: BoxDecoration(
-        color: isSelected ? AppColors.signal : AppColors.surfaceRaised,
-        shape: BoxShape.circle,
-        border: Border.all(
-          color: AppColors.signal,
-          width: isSelected ? 2 : 1.5,
-        ),
-        boxShadow: isSelected || isAudioPlaying
-            ? [
-                BoxShadow(
-                  color: AppColors.signal.withValues(alpha: 0.25),
-                  blurRadius: 12,
+    final Color iconColor;
+    if (isSelected) {
+      iconColor = AppColors.signal;
+    } else if (showPlayingSignal) {
+      iconColor = signalColor;
+    } else {
+      iconColor = AppColors.textMuted;
+    }
+
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: destination.label,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(AppRadii.md),
+          splashColor: AppColors.signalSurface,
+          highlightColor: Colors.transparent,
+          child: AnimatedContainer(
+            duration: AppMotion.quick,
+            curve: AppMotion.entranceCurve,
+            height: 54,
+            decoration: BoxDecoration(
+              color: isSelected ? activeBackground : Colors.transparent,
+              borderRadius: BorderRadius.circular(AppRadii.md),
+              border: Border.all(
+                color: isSelected
+                    ? AppColors.signal.withValues(alpha: 0.30)
+                    : Colors.transparent,
+              ),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                AnimatedContainer(
+                  duration: AppMotion.quick,
+                  curve: AppMotion.entranceCurve,
+                  width: isSelected ? 20 : 0,
+                  height: 2.5,
+                  margin: const EdgeInsets.only(bottom: 5),
+                  decoration: BoxDecoration(
+                    color: isSelected ? AppColors.signal : Colors.transparent,
+                    borderRadius: BorderRadius.circular(AppRadii.pill),
+                  ),
                 ),
-              ]
-            : null,
-      ),
-      child: Icon(
-        isAudioPlaying && !isSelected
-            ? Icons.graphic_eq_rounded
-            : Icons.play_arrow_rounded,
-        color: isSelected ? AppColors.onSignal : AppColors.signal,
+                SizedBox(
+                  width: 24,
+                  height: 22,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    alignment: Alignment.center,
+                    children: [
+                      Icon(iconData, size: 22, color: iconColor),
+                      if (showPlayingSignal && !isSelected)
+                        Positioned(
+                          top: -2,
+                          right: -4,
+                          child: Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              color: signalColor,
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: signalColor.withValues(alpha: 0.65),
+                                  blurRadius: 6,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: Text(
+                    destination.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontSize: 11,
+                      height: 1.1,
+                      fontWeight:
+                          isSelected ? FontWeight.w700 : FontWeight.w500,
+                      color: isSelected
+                          ? AppColors.textPrimary
+                          : AppColors.textMuted,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
