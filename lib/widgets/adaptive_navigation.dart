@@ -511,26 +511,26 @@ class _MobileNavItem extends StatelessWidget {
       button: true,
       selected: isSelected,
       label: destination.label,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
+      child: AnimatedContainer(
+        duration: AppMotion.quick,
+        curve: AppMotion.entranceCurve,
+        height: 54,
+        decoration: BoxDecoration(
+          color: isSelected ? activeBackground : Colors.transparent,
           borderRadius: BorderRadius.circular(AppRadii.md),
-          splashColor: AppColors.signalSurface,
-          highlightColor: Colors.transparent,
-          child: AnimatedContainer(
-            duration: AppMotion.quick,
-            curve: AppMotion.entranceCurve,
-            height: 54,
-            decoration: BoxDecoration(
-              color: isSelected ? activeBackground : Colors.transparent,
-              borderRadius: BorderRadius.circular(AppRadii.md),
-              border: Border.all(
-                color: isSelected
-                    ? AppColors.signal.withValues(alpha: 0.30)
-                    : Colors.transparent,
-              ),
-            ),
+          border: Border.all(
+            color: isSelected
+                ? AppColors.signal.withValues(alpha: 0.30)
+                : Colors.transparent,
+          ),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(AppRadii.md),
+            splashColor: AppColors.signalSurface,
+            highlightColor: Colors.transparent,
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [

@@ -37,8 +37,26 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
+      overscroll-behavior: none;
       -webkit-tap-highlight-color: transparent;
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
       user-select: none;
+    }
+
+    #safe-area-probe {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 0;
+      height: 0;
+      padding-top: env(safe-area-inset-top, 0px);
+      padding-right: env(safe-area-inset-right, 0px);
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+      padding-left: env(safe-area-inset-left, 0px);
+      visibility: hidden;
+      pointer-events: none;
+      z-index: -1;
     }
 
     #splash {
@@ -95,6 +113,7 @@
   </style>
 </head>
 <body>
+  <div id="safe-area-probe" aria-hidden="true"></div>
   <div id="splash" aria-label="Loading Bassdrive Radio">
     <svg class="splash-cone" viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <circle cx="60" cy="60" r="56" fill="#1D1829" stroke="#4A3F62" stroke-width="2"/>
@@ -109,7 +128,161 @@
 
   <script>
     (function () {
+      var currentInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+
+      window.__bassdriveGetSafeArea = function () {
+        return currentInsets.top + ',' + currentInsets.right + ',' + currentInsets.bottom + ',' + currentInsets.left;
+      };
+
+      function ensureViewportFitCover() {
+        var meta = document.querySelector('meta[name="viewport"]');
+        if (!meta) return false;
+        var content = meta.getAttribute('content') || '';
+        if (!/viewport-fit\s*=\s*cover/i.test(content)) {
+          meta.setAttribute(
+            'content',
+            content
+              ? content + ', viewport-fit=cover'
+              : 'width=device-width, initial-scale=1.0, viewport-fit=cover'
+          );
+          return true;
+        }
+        return false;
+      }
+
+      function isIosDevice() {
+        var ua = navigator.userAgent || '';
+        var platform = navigator.platform || '';
+        return /iP(hone|od|ad)/.test(ua) ||
+          (platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      }
+
+      function isStandalonePwa() {
+        return (window.navigator && window.navigator.standalone === true) ||
+          (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+      }
+
+      function readSafeAreaInsets() {
+        var probe = document.getElementById('safe-area-probe');
+        var top = 0, right = 0, bottom = 0, left = 0;
+        if (probe) {
+          var style = window.getComputedStyle(probe);
+          top = parseFloat(style.paddingTop) || 0;
+          right = parseFloat(style.paddingRight) || 0;
+          bottom = parseFloat(style.paddingBottom) || 0;
+          left = parseFloat(style.paddingLeft) || 0;
+        }
+
+        // Fallback for Face ID iPhones in standalone PWA mode if WebKit
+        // temporarily reports 0px before viewport-fit=cover settles.
+        if (isIosDevice() && isStandalonePwa()) {
+          var sw = window.screen ? window.screen.width : 0;
+          var sh = window.screen ? window.screen.height : 0;
+          var minDim = Math.min(sw, sh);
+          var maxDim = Math.max(sw, sh);
+          var isFaceIdIphone = minDim > 0 && minDim < 768 && maxDim >= 812;
+          if (isFaceIdIphone) {
+            var isPortrait = window.innerHeight >= window.innerWidth;
+            if (bottom === 0) {
+              bottom = isPortrait ? 34 : 21;
+            }
+            if (top === 0 && isPortrait) {
+              top = maxDim >= 852 ? 59 : 47;
+            }
+          }
+        }
+
+        return { top: top, right: right, bottom: bottom, left: left };
+      }
+
+      var notifyingResize = false;
+
+      function notifyViewportResize() {
+        if (notifyingResize) return;
+        notifyingResize = true;
+        try {
+          window.dispatchEvent(new Event('resize'));
+          if (window.visualViewport) {
+            window.visualViewport.dispatchEvent(new Event('resize'));
+          }
+        } catch (_) {
+        } finally {
+          notifyingResize = false;
+        }
+      }
+
+      function onViewportEvent() {
+        if (notifyingResize) return;
+        scheduleMeasure();
+      }
+
+      function updateSafeArea() {
+        var mutatedViewport = ensureViewportFitCover();
+        var next = readSafeAreaInsets();
+        var changed =
+          next.top !== currentInsets.top ||
+          next.right !== currentInsets.right ||
+          next.bottom !== currentInsets.bottom ||
+          next.left !== currentInsets.left;
+
+        if (changed || !window.__bassdriveSafeArea) {
+          currentInsets = next;
+          window.__bassdriveSafeArea = currentInsets;
+          window.dispatchEvent(
+            new CustomEvent('bassdrive-safe-area-change', { detail: currentInsets })
+          );
+        }
+
+        if (mutatedViewport) {
+          requestAnimationFrame(function () {
+            notifyViewportResize();
+            updateSafeArea();
+          });
+        }
+      }
+
+      function scheduleMeasure() {
+        updateSafeArea();
+        requestAnimationFrame(updateSafeArea);
+      }
+
+      // Flutter's FullPageEmbeddingStrategy replaces <meta name="viewport">
+      // without viewport-fit=cover; restore it immediately so iOS keeps
+      // reporting env(safe-area-inset-*).
+      if (typeof MutationObserver !== 'undefined' && document.head) {
+        var headObserver = new MutationObserver(function () {
+          if (ensureViewportFitCover()) {
+            requestAnimationFrame(function () {
+              notifyViewportResize();
+              scheduleMeasure();
+            });
+          }
+        });
+        headObserver.observe(document.head, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['content']
+        });
+      }
+
+      scheduleMeasure();
+      window.addEventListener('resize', onViewportEvent, { passive: true });
+      window.addEventListener('orientationchange', function () {
+        scheduleMeasure();
+        setTimeout(updateSafeArea, 150);
+      }, { passive: true });
+      window.addEventListener('pageshow', scheduleMeasure, { passive: true });
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) scheduleMeasure();
+      });
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', onViewportEvent, { passive: true });
+      }
+
       function dismissSplash() {
+        scheduleMeasure();
+        setTimeout(updateSafeArea, 150);
         var splash = document.getElementById('splash');
         if (!splash || splash.classList.contains('hidden')) return;
         splash.classList.add('hidden');

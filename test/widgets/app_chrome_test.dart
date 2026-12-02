@@ -11,6 +11,7 @@ import 'package:bassdrive_radio/services/audio_player_service.dart';
 import 'package:bassdrive_radio/services/storage_service.dart';
 import 'package:bassdrive_radio/utils/platform_utils.dart';
 import 'package:bassdrive_radio/utils/theme.dart';
+import 'package:bassdrive_radio/utils/web_safe_area.dart';
 import 'package:bassdrive_radio/widgets/adaptive_navigation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -395,6 +396,129 @@ void main() {
     player.emitPosition(const Duration(seconds: 10));
     await tester.pump();
     expect(tester.takeException(), isNull);
+  });
+
+  test('mergeWebSafeArea avoids double padding and respects keyboard insets',
+      () {
+    const base = MediaQueryData(
+      size: Size(393, 852),
+      viewPadding: EdgeInsets.only(top: 20),
+      padding: EdgeInsets.only(top: 20),
+    );
+    final merged = mergeWebSafeArea(
+      base,
+      const EdgeInsets.only(top: 59, bottom: 34),
+    );
+    expect(merged.viewPadding, const EdgeInsets.only(top: 59, bottom: 34));
+    expect(merged.padding, const EdgeInsets.only(top: 59, bottom: 34));
+
+    // When a native/future Flutter web view already provides the same insets,
+    // merging must not double-pad.
+    final alreadyPadded = mergeWebSafeArea(
+      merged,
+      const EdgeInsets.only(top: 59, bottom: 34),
+    );
+    expect(
+      alreadyPadded.viewPadding,
+      const EdgeInsets.only(top: 59, bottom: 34),
+    );
+    expect(alreadyPadded.padding, const EdgeInsets.only(top: 59, bottom: 34));
+
+    // When the soft keyboard is visible, bottom padding collapses to zero
+    // while viewPadding preserves the hardware inset.
+    final withKeyboard = mergeWebSafeArea(
+      base.copyWith(viewInsets: const EdgeInsets.only(bottom: 300)),
+      const EdgeInsets.only(top: 59, bottom: 34),
+    );
+    expect(
+      withKeyboard.viewPadding,
+      const EdgeInsets.only(top: 59, bottom: 34),
+    );
+    expect(withKeyboard.padding, const EdgeInsets.only(top: 59, bottom: 0));
+  });
+
+  testWidgets(
+      'WebSafeAreaMediaQuery lifts mobile bottom nav above iOS home indicator',
+      (tester) async {
+    PlatformUtils.debugIsDesktopOverride = false;
+    addTearDown(() => PlatformUtils.debugIsDesktopOverride = null);
+    tester.view.physicalSize = const Size(393, 852);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final insets = ValueNotifier<EdgeInsets>(
+      const EdgeInsets.only(top: 59, bottom: 34),
+    );
+    addTearDown(insets.dispose);
+
+    const destinations = [
+      NavigationItem(
+        icon: Icons.radio_outlined,
+        selectedIcon: Icons.radio,
+        label: 'Live',
+        index: 0,
+      ),
+      NavigationItem(
+        icon: Icons.library_music_outlined,
+        selectedIcon: Icons.library_music,
+        label: 'Archive',
+        index: 1,
+      ),
+      NavigationItem(
+        icon: Icons.play_circle_outline,
+        selectedIcon: Icons.play_circle_filled,
+        label: 'Player',
+        index: 2,
+        isProminent: true,
+      ),
+      NavigationItem(
+        icon: Icons.favorite_outline,
+        selectedIcon: Icons.favorite,
+        label: 'Favourites',
+        index: 3,
+      ),
+    ];
+
+    int? selectedIndex;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        builder: (context, child) => WebSafeAreaMediaQuery(
+          insetsOverride: insets,
+          child: child ?? const SizedBox.shrink(),
+        ),
+        home: AdaptiveNavigation(
+          currentIndex: 0,
+          onDestinationSelected: (index) => selectedIndex = index,
+          destinations: destinations,
+          content: const SizedBox.shrink(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Every nav item's label must sit completely clear of the 34px Home Indicator zone.
+    const homeIndicatorTop = 852.0 - 34.0;
+    for (final label in ['Live', 'Archive', 'Player', 'Favourites']) {
+      final rect = tester.getRect(find.text(label));
+      expect(
+        rect.bottom,
+        lessThan(homeIndicatorTop),
+        reason: '$label overlaps the iPhone Home Indicator zone',
+      );
+    }
+
+    await tester.tap(find.text('Archive'));
+    await tester.pump();
+    expect(selectedIndex, 1);
+
+    await tester.tap(find.text('Player'));
+    await tester.pump();
+    expect(selectedIndex, 2);
+
+    await tester.tap(find.text('Favourites'));
+    await tester.pump();
+    expect(selectedIndex, 3);
   });
 }
 

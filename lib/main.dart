@@ -14,6 +14,7 @@ import 'services/download_service.dart';
 import 'services/storage_service.dart';
 import 'ui/theme/app_theme_tokens.dart';
 import 'utils/theme.dart';
+import 'utils/web_safe_area.dart';
 import 'widgets/adaptive_navigation.dart';
 import 'widgets/full_player.dart';
 import 'widgets/mini_player.dart';
@@ -70,6 +71,9 @@ class BassdriveApp extends StatelessWidget {
       themeMode: ThemeMode.dark,
       theme: AppTheme.darkTheme,
       darkTheme: AppTheme.darkTheme,
+      builder: (context, child) => WebSafeAreaMediaQuery(
+        child: child ?? const SizedBox.shrink(),
+      ),
       home: const HomeScreen(),
     );
   }
