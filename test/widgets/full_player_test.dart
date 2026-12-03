@@ -46,14 +46,42 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Up next on Bassdrive · Test broadcast'),
-        findsOneWidget);
+    expect(find.text('UP NEXT'), findsOneWidget);
+    expect(find.text('Test broadcast'), findsOneWidget);
     await tester.tap(find.byTooltip('Broadcast schedule'));
     await tester.pumpAndSettle();
 
     expect(find.text('Broadcast schedule'), findsOneWidget);
-    expect(find.text('Test broadcast'), findsOneWidget);
-    expect(find.textContaining('London, UK'), findsOneWidget);
+    expect(find.text('Test broadcast'), findsNWidgets(2));
+    expect(find.text('London, UK'), findsOneWidget);
+  });
+
+  testWidgets('Tapping UpcomingBroadcast opens the broadcast schedule sheet',
+      (tester) async {
+    final start = DateTime.now().toUtc().add(const Duration(minutes: 45));
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.darkTheme,
+      home: FullPlayer(
+        playerService: _FakeAudioPlayerService(),
+        storageService: StorageService(),
+        liveStreamUrl: 'https://example.com/live',
+        schedule: [
+          ScheduledShow(
+            name: 'Late Night DnB',
+            start: start,
+            end: start.add(const Duration(hours: 2)),
+            location: 'Brighton, UK',
+          ),
+        ],
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Late Night DnB'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Broadcast schedule'), findsOneWidget);
+    expect(find.text('Brighton, UK'), findsOneWidget);
   });
 
   for (final mini in [false, true]) {

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/episode.dart';
 import '../models/scheduled_show.dart';
+import '../models/show.dart';
 import '../screens/listening_stats_screen.dart';
 import '../services/audio_player_service.dart';
 import '../services/download_service.dart';
@@ -21,7 +22,9 @@ class FullPlayer extends StatefulWidget {
   final String? liveStreamUrl;
   final String? nowPlaying;
   final List<ScheduledShow> schedule;
+  final List<Show> archiveShows;
   final void Function(Episode episode)? onOpenShow;
+  final void Function(Show show)? onOpenArchiveShow;
 
   const FullPlayer({
     super.key,
@@ -31,7 +34,9 @@ class FullPlayer extends StatefulWidget {
     this.downloadService,
     this.nowPlaying,
     this.schedule = const [],
+    this.archiveShows = const [],
     this.onOpenShow,
+    this.onOpenArchiveShow,
   });
 
   @override
@@ -189,6 +194,27 @@ class _FullPlayerState extends State<FullPlayer> {
           storageService: widget.storageService,
         ),
       ),
+    );
+  }
+
+  void _openBroadcastSchedule() {
+    final liveStreamUrl = widget.liveStreamUrl;
+    final canTuneLive = liveStreamUrl != null &&
+        !(widget.playerService.isLive && widget.playerService.isPlaying);
+    final followedIds = {
+      for (final show in widget.archiveShows)
+        if (widget.storageService.isShowFollowedSync(show.id)) show.id,
+    };
+
+    showBroadcastSchedule(
+      context,
+      widget.schedule,
+      archiveShows: widget.archiveShows,
+      followedShowIds: followedIds,
+      onOpenShow: widget.onOpenArchiveShow,
+      onTuneLive: canTuneLive
+          ? () => widget.playerService.playLiveStream(liveStreamUrl)
+          : null,
     );
   }
 
@@ -541,8 +567,9 @@ class _FullPlayerState extends State<FullPlayer> {
                           ),
                         )
                       : Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.sm,
+                          padding: EdgeInsets.symmetric(
+                            horizontal:
+                                compactHeader ? AppSpacing.xs : AppSpacing.sm,
                             vertical: 5,
                           ),
                           decoration: BoxDecoration(
@@ -570,7 +597,7 @@ class _FullPlayerState extends State<FullPlayer> {
                                 child: Text(
                                   modeKicker,
                                   style: AppTypography.kicker(
-                                    size: 10.5,
+                                    size: compactHeader ? 10 : 10.5,
                                     color: AppColors.textSecondary,
                                   ),
                                 ),
@@ -582,7 +609,8 @@ class _FullPlayerState extends State<FullPlayer> {
                     data: compactHeader
                         ? IconButtonThemeData(
                             style: IconButton.styleFrom(
-                              minimumSize: const Size(36, 40),
+                              minimumSize: const Size(32, 38),
+                              iconSize: 21,
                               padding: EdgeInsets.zero,
                               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             ),
@@ -640,10 +668,9 @@ class _FullPlayerState extends State<FullPlayer> {
                         ),
                         if (widget.schedule.isNotEmpty)
                           IconButton(
-                            icon: const Icon(Icons.calendar_today_outlined),
+                            icon: const Icon(Icons.calendar_month_outlined),
                             tooltip: 'Broadcast schedule',
-                            onPressed: () =>
-                                showBroadcastSchedule(context, widget.schedule),
+                            onPressed: _openBroadcastSchedule,
                           ),
                         IconButton(
                           icon: const Icon(Icons.settings_outlined),
@@ -713,7 +740,10 @@ class _FullPlayerState extends State<FullPlayer> {
                                       : null,
                                 ),
                                 if (!isArchive && widget.schedule.isNotEmpty)
-                                  UpcomingBroadcast(schedule: widget.schedule),
+                                  UpcomingBroadcast(
+                                    schedule: widget.schedule,
+                                    onTap: _openBroadcastSchedule,
+                                  ),
                                 SizedBox(height: scale.sectionSpacing),
                                 TimelineProgressRow(
                                   viewState: viewState,

@@ -520,6 +520,10 @@ class _HomeScreenState extends State<HomeScreen> {
     final show =
         shows?.where((show) => show.name == episode.show).firstOrNull ??
             Show(name: episode.show, episodes: [episode]);
+    _openShow(show);
+  }
+
+  void _openShow(Show show) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (context) => ShowDetailScreen(
@@ -624,8 +628,14 @@ class _HomeScreenState extends State<HomeScreen> {
                   playerService: _playerService,
                   liveStreamUrl: data?.live,
                   schedule: data?.schedule ?? const [],
+                  archiveShows: data == null
+                      ? const []
+                      : [
+                          for (final day in data.archive.values) ...day.shows,
+                        ],
                   storageService: _storageService,
                   onOpenShow: _openEpisodeShow,
+                  onOpenArchiveShow: _openShow,
                 ),
         ),
         _buildTabSlot(
