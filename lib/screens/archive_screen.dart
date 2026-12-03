@@ -13,16 +13,26 @@ import 'show_detail_screen.dart';
 
 class ArchiveScreen extends StatefulWidget {
   final Map<String, ArchiveDay> archive;
+  final List<String>? availableDays;
+  final Set<String> loadingDays;
+  final Set<String> failedDays;
   final AudioPlayerService playerService;
   final StorageService storageService;
   final VoidCallback? onPlayEpisode;
-  final Future<void> Function()? onRefresh;
+  final Future<void> Function(String day)? onRequestDay;
+  final Future<void> Function()? onRequestAllDays;
+  final Future<void> Function({String? activeDay, bool loadAllDays})? onRefresh;
   const ArchiveScreen({
     super.key,
     required this.archive,
+    this.availableDays,
+    this.loadingDays = const {},
+    this.failedDays = const {},
     required this.playerService,
     required this.storageService,
     this.onPlayEpisode,
+    this.onRequestDay,
+    this.onRequestAllDays,
     this.onRefresh,
   });
 
@@ -48,17 +58,25 @@ class _ArchiveScreenState extends State<ArchiveScreen>
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   bool _isSearching = false;
+  int? _lastRequestedTabIndex;
+
+  List<String> get _days =>
+      widget.availableDays ?? widget.archive.keys.toList();
+
+  bool get _hasAllDaysLoaded => _days.every(widget.archive.containsKey);
 
   @override
   void initState() {
     super.initState();
-    _tabController = _createTabController(widget.archive.keys.toList());
+    _tabController = _createTabController(_days);
+    _tabController.addListener(_onTabChanged);
     _episodesById = _indexEpisodes();
     _recentProgress = widget.storageService.getRecentProgress(limit: 10);
     widget.storageService.progressListenable
         .addListener(_refreshRecentProgress);
     widget.storageService.followedShowsListenable
         .addListener(_refreshFollowedShows);
+    _scheduleActiveTabRequest();
   }
 
   @override
@@ -77,18 +95,56 @@ class _ArchiveScreenState extends State<ArchiveScreen>
     }
     if (oldWidget.archive != widget.archive) _episodesById = _indexEpisodes();
 
-    final oldDays = oldWidget.archive.keys.toList();
-    final days = widget.archive.keys.toList();
-    if (listEquals(oldDays, days)) return;
+    final oldDays = oldWidget.availableDays ?? oldWidget.archive.keys.toList();
+    final days = _days;
+    if (!listEquals(oldDays, days)) {
+      final oldIndex = _tabController.index;
+      final newIndex =
+          oldIndex == 0 ? 0 : days.indexOf(oldDays[oldIndex - 1]) + 1;
+      _tabController.removeListener(_onTabChanged);
+      _tabController.dispose();
+      _tabController = _createTabController(
+        days,
+        selectedIndex: oldIndex == 0 || newIndex > 0 ? newIndex : null,
+      );
+      _tabController.addListener(_onTabChanged);
+      _lastRequestedTabIndex = null;
+      _scheduleActiveTabRequest();
+    } else if (oldWidget.archive.isNotEmpty && widget.archive.isEmpty) {
+      _lastRequestedTabIndex = null;
+      _scheduleActiveTabRequest();
+    }
+  }
 
-    final oldIndex = _tabController.index;
-    final newIndex =
-        oldIndex == 0 ? 0 : days.indexOf(oldDays[oldIndex - 1]) + 1;
-    _tabController.dispose();
-    _tabController = _createTabController(
-      days,
-      selectedIndex: oldIndex == 0 || newIndex > 0 ? newIndex : null,
-    );
+  void _scheduleActiveTabRequest() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _requestActiveTabData();
+    });
+  }
+
+  void _onTabChanged() {
+    if (_tabController.index == _lastRequestedTabIndex) return;
+    _requestActiveTabData();
+  }
+
+  void _requestActiveTabData() {
+    if (_isSearching) {
+      widget.onRequestAllDays?.call();
+      return;
+    }
+    _lastRequestedTabIndex = _tabController.index;
+    if (_tabController.index == 0) {
+      widget.storageService.getFollowedShowIds().then((ids) {
+        if (mounted && ids.isNotEmpty) {
+          widget.onRequestAllDays?.call();
+        }
+      });
+      return;
+    }
+    final dayIndex = _tabController.index - 1;
+    if (dayIndex >= 0 && dayIndex < _days.length) {
+      widget.onRequestDay?.call(_days[dayIndex]);
+    }
   }
 
   TabController _createTabController(List<String> days, {int? selectedIndex}) {
@@ -109,6 +165,7 @@ class _ArchiveScreenState extends State<ArchiveScreen>
         .removeListener(_refreshRecentProgress);
     widget.storageService.followedShowsListenable
         .removeListener(_refreshFollowedShows);
+    _tabController.removeListener(_onTabChanged);
     _tabController.dispose();
     _searchController.dispose();
     super.dispose();
@@ -139,7 +196,10 @@ class _ArchiveScreenState extends State<ArchiveScreen>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final days = widget.archive.keys.toList();
+    final days = _days;
+    final badgeText = _hasAllDaysLoaded
+        ? '$_totalShowsCount SHOWS / ${days.length} DAYS'
+        : '${widget.archive.length}/${days.length} DAYS';
 
     return Scaffold(
       appBar: AppBar(
@@ -158,7 +218,7 @@ class _ArchiveScreenState extends State<ArchiveScreen>
                 border: Border.all(color: AppColors.outline),
               ),
               child: Text(
-                '$_totalShowsCount SHOWS / 7 DAYS',
+                badgeText,
                 style: AppTypography.kicker(
                   size: 10,
                   color: AppColors.textSecondary,
@@ -217,6 +277,9 @@ class _ArchiveScreenState extends State<ArchiveScreen>
                   _searchQuery = value;
                   _isSearching = value.isNotEmpty;
                 });
+                if (value.isNotEmpty) {
+                  widget.onRequestAllDays?.call();
+                }
               },
             ),
           ),
@@ -307,10 +370,45 @@ class _ArchiveScreenState extends State<ArchiveScreen>
   }
 
   Widget _buildDay(String day, ThemeData theme) {
-    final shows = widget.archive[day]!.shows;
+    final archiveDay = widget.archive[day];
+    if (archiveDay == null) {
+      if (widget.failedDays.contains(day)) {
+        return _buildEmptyArchive(
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Could not load $day archive',
+                  style: theme.textTheme.bodyLarge,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                ElevatedButton.icon(
+                  onPressed: () => widget.onRequestDay?.call(day),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Try again'),
+                ),
+              ],
+            ),
+          ),
+          activeDay: day,
+        );
+      }
+      return const Center(
+        child: SizedBox(
+          width: 28,
+          height: 28,
+          child: CircularProgressIndicator(strokeWidth: 2.5),
+        ),
+      );
+    }
+
+    final shows = archiveDay.shows;
     if (shows.isEmpty) {
       return _buildEmptyArchive(
         Text('No shows on $day', style: theme.textTheme.bodyLarge),
+        activeDay: day,
       );
     }
 
@@ -349,26 +447,43 @@ class _ArchiveScreenState extends State<ArchiveScreen>
           ),
         ),
         Expanded(
-          child: _withRefresh(ListView.builder(
-            physics: widget.onRefresh == null
-                ? null
-                : const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.only(bottom: 16),
-            itemCount: shows.length,
-            itemBuilder: (context, index) => _buildShowRow(shows[index]),
-          )),
+          child: _withRefresh(
+            ListView.builder(
+              physics: widget.onRefresh == null
+                  ? null
+                  : const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.only(bottom: 16),
+              itemCount: shows.length,
+              itemBuilder: (context, index) => _buildShowRow(shows[index]),
+            ),
+            activeDay: day,
+          ),
         ),
       ],
     );
   }
 
-  Widget _withRefresh(Widget child) {
+  Widget _withRefresh(
+    Widget child, {
+    String? activeDay,
+    bool loadAllDays = false,
+  }) {
     final onRefresh = widget.onRefresh;
     if (onRefresh == null) return child;
-    return RefreshIndicator(onRefresh: onRefresh, child: child);
+    return RefreshIndicator(
+      onRefresh: () => onRefresh(
+        activeDay: activeDay,
+        loadAllDays: loadAllDays,
+      ),
+      child: child,
+    );
   }
 
-  Widget _buildEmptyArchive(Widget child) {
+  Widget _buildEmptyArchive(
+    Widget child, {
+    String? activeDay,
+    bool loadAllDays = false,
+  }) {
     final content = Center(child: child);
     if (widget.onRefresh == null) return content;
 
@@ -379,6 +494,8 @@ class _ArchiveScreenState extends State<ArchiveScreen>
           SliverFillRemaining(hasScrollBody: false, child: content),
         ],
       ),
+      activeDay: activeDay,
+      loadAllDays: loadAllDays,
     );
   }
 
@@ -394,7 +511,17 @@ class _ArchiveScreenState extends State<ArchiveScreen>
         }
       }
     }
+    final isLoadingMore = widget.loadingDays.isNotEmpty;
     if (shows.isEmpty) {
+      if (isLoadingMore) {
+        return const Center(
+          child: SizedBox(
+            width: 28,
+            height: 28,
+            child: CircularProgressIndicator(strokeWidth: 2.5),
+          ),
+        );
+      }
       return _buildEmptyArchive(
         Padding(
           padding: const EdgeInsets.all(AppSpacing.md),
@@ -413,44 +540,56 @@ class _ArchiveScreenState extends State<ArchiveScreen>
             ],
           ),
         ),
+        loadAllDays: true,
       );
     }
 
     final followedShows = shows.values.toList();
     final latestEpisodes = episodes.values.toList()..sort(_newestFirst);
-    return _withRefresh(
-      ListView.builder(
-        physics: widget.onRefresh == null
-            ? null
-            : const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(bottom: AppSpacing.md),
-        itemCount: latestEpisodes.length + 2,
-        itemBuilder: (context, index) {
-          if (index == 0) {
-            return SizedBox(
-              height: 32 + MediaQuery.textScalerOf(context).scale(20),
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                itemCount: followedShows.length,
-                separatorBuilder: (context, index) =>
-                    const SizedBox(width: AppSpacing.sm),
-                itemBuilder: (context, index) {
-                  final show = followedShows[index];
-                  return Center(
-                    child: ActionChip(
-                      label: Text(show.name),
-                      onPressed: () => _openShow(show),
+    return Column(
+      children: [
+        if (isLoadingMore) const LinearProgressIndicator(minHeight: 2),
+        Expanded(
+          child: _withRefresh(
+            ListView.builder(
+              physics: widget.onRefresh == null
+                  ? null
+                  : const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.only(bottom: AppSpacing.md),
+              itemCount: latestEpisodes.length + 2,
+              itemBuilder: (context, index) {
+                if (index == 0) {
+                  return SizedBox(
+                    height: 32 + MediaQuery.textScalerOf(context).scale(20),
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                      itemCount: followedShows.length,
+                      separatorBuilder: (context, index) =>
+                          const SizedBox(width: AppSpacing.sm),
+                      itemBuilder: (context, index) {
+                        final show = followedShows[index];
+                        return Center(
+                          child: ActionChip(
+                            label: Text(show.name),
+                            onPressed: () => _openShow(show),
+                          ),
+                        );
+                      },
                     ),
                   );
-                },
-              ),
-            );
-          }
-          if (index == 1) return _buildSectionHeader('LATEST FROM YOUR SHOWS');
-          return _buildEpisodeRow(latestEpisodes[index - 2]);
-        },
-      ),
+                }
+                if (index == 1) {
+                  return _buildSectionHeader('LATEST FROM YOUR SHOWS');
+                }
+                return _buildEpisodeRow(latestEpisodes[index - 2]);
+              },
+            ),
+            loadAllDays: true,
+          ),
+        ),
+      ],
     );
   }
 
@@ -470,7 +609,17 @@ class _ArchiveScreenState extends State<ArchiveScreen>
         )
         .toList()
       ..sort(_newestFirst);
+    final isLoadingMore = widget.loadingDays.isNotEmpty;
     if (shows.isEmpty && episodes.isEmpty) {
+      if (isLoadingMore) {
+        return const Center(
+          child: SizedBox(
+            width: 28,
+            height: 28,
+            child: CircularProgressIndicator(strokeWidth: 2.5),
+          ),
+        );
+      }
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.md),
@@ -483,22 +632,29 @@ class _ArchiveScreenState extends State<ArchiveScreen>
       );
     }
 
-    return ListView.builder(
-      padding: const EdgeInsets.only(bottom: AppSpacing.md),
-      itemCount: shows.length + episodes.length + 2,
-      itemBuilder: (context, index) {
-        if (index == 0) {
-          return _buildSectionHeader('SHOWS', count: shows.length);
-        }
-        if (index <= shows.length) {
-          final entry = shows[index - 1];
-          return _buildShowRow(entry.value, dayLabel: entry.key);
-        }
-        if (index == shows.length + 1) {
-          return _buildSectionHeader('EPISODES', count: episodes.length);
-        }
-        return _buildEpisodeRow(episodes[index - shows.length - 2]);
-      },
+    return Column(
+      children: [
+        if (isLoadingMore) const LinearProgressIndicator(minHeight: 2),
+        Expanded(
+          child: ListView.builder(
+            padding: const EdgeInsets.only(bottom: AppSpacing.md),
+            itemCount: shows.length + episodes.length + 2,
+            itemBuilder: (context, index) {
+              if (index == 0) {
+                return _buildSectionHeader('SHOWS', count: shows.length);
+              }
+              if (index <= shows.length) {
+                final entry = shows[index - 1];
+                return _buildShowRow(entry.value, dayLabel: entry.key);
+              }
+              if (index == shows.length + 1) {
+                return _buildSectionHeader('EPISODES', count: episodes.length);
+              }
+              return _buildEpisodeRow(episodes[index - shows.length - 2]);
+            },
+          ),
+        ),
+      ],
     );
   }
 

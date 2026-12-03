@@ -84,6 +84,40 @@ void main() {
     expect(await storage.getCachedArchive(), isNull);
   });
 
+  test('archive cache tracks hourly freshness and resets with app state',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    await storage.initialize();
+
+    final response = ApiResponse(
+      live: 'https://example.com/live',
+      archive: {'Monday': ArchiveDay(day: 'Monday', shows: [])},
+      updated: DateTime.utc(2026, 12, 3, 5),
+    );
+    final fetchedAt = DateTime.utc(2026, 12, 3, 6, 0);
+    await storage.saveCachedArchive(response, fetchedAt: fetchedAt);
+    await (await SharedPreferences.getInstance()).reload();
+
+    final entry = await storage.getCachedArchiveEntry();
+    expect(entry, isNotNull);
+    expect(entry!.fetchedAt, fetchedAt);
+    expect(
+      entry.isFresh(now: DateTime.utc(2026, 12, 3, 6, 59, 59)),
+      isTrue,
+    );
+    expect(
+      entry.isFresh(now: DateTime.utc(2026, 12, 3, 7, 0, 0)),
+      isFalse,
+    );
+    expect(
+      entry.isFresh(now: DateTime.utc(2026, 12, 3, 5, 30, 0)),
+      isFalse,
+    );
+
+    await storage.clearAllAppState();
+    expect(await storage.getCachedArchiveEntry(), isNull);
+  });
+
   test('malformed archive cache entries are treated as cache misses', () async {
     for (final entry in ['{invalid', '{"live":"stream","archive":[]}', 123]) {
       SharedPreferences.setMockInitialValues({

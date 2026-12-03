@@ -18,12 +18,14 @@ enum SortOption {
 
 class FavouritesScreen extends StatefulWidget {
   final Map<String, ArchiveDay> archive;
+  final bool isArchiveLoading;
   final AudioPlayerService playerService;
   final StorageService storageService;
   final VoidCallback? onPlayEpisode;
   const FavouritesScreen({
     super.key,
     required this.archive,
+    this.isArchiveLoading = false,
     required this.playerService,
     required this.storageService,
     this.onPlayEpisode,
@@ -242,12 +244,15 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
             ),
         ],
       ),
-      body: _isLoading
+      body: _isLoading ||
+              (_allFavouriteEpisodes.isEmpty && widget.isArchiveLoading)
           ? const Center(child: CircularProgressIndicator())
           : _allFavouriteEpisodes.isEmpty
               ? _buildEmptyState(theme)
               : Column(
                   children: [
+                    if (widget.isArchiveLoading)
+                      const LinearProgressIndicator(minHeight: 2),
                     Container(
                       padding: const EdgeInsets.fromLTRB(
                         AppSpacing.md,
