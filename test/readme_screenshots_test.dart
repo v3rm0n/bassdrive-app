@@ -8,6 +8,7 @@ import 'package:bassdrive_radio/main.dart';
 import 'package:bassdrive_radio/models/api_response.dart';
 import 'package:bassdrive_radio/models/archive_day.dart';
 import 'package:bassdrive_radio/models/episode.dart';
+import 'package:bassdrive_radio/models/scheduled_show.dart';
 import 'package:bassdrive_radio/models/show.dart';
 import 'package:bassdrive_radio/services/api_service.dart';
 import 'package:bassdrive_radio/services/audio_player_service.dart';
@@ -71,13 +72,61 @@ final _archive = {
     ),
 };
 
+List<ScheduledShow> _broadcastSchedule(DateTime now) {
+  final hourStart = DateTime(now.year, now.month, now.day, now.hour);
+  final tomorrow = DateTime(now.year, now.month, now.day + 1);
+  final dayAfter = DateTime(now.year, now.month, now.day + 2);
+  return [
+    if (now.hour >= 2)
+      ScheduledShow(
+        name: 'Rinse N Wash',
+        location: 'Bristol, UK',
+        start: hourStart.subtract(const Duration(hours: 2)),
+        end: hourStart,
+      ),
+    ScheduledShow(
+      name: 'The Prague Connection',
+      location: 'Prague, Czechia',
+      start: hourStart,
+      end: hourStart.add(const Duration(hours: 2)),
+    ),
+    ScheduledShow(
+      name: 'Translation Sound',
+      location: 'London, UK',
+      start: hourStart.add(const Duration(hours: 2)),
+      end: hourStart.add(const Duration(hours: 4)),
+    ),
+    ScheduledShow(
+      name: 'Subfactory Show',
+      location: 'Reading, UK',
+      start: hourStart.add(const Duration(hours: 4)),
+      end: hourStart.add(const Duration(hours: 6)),
+    ),
+    ScheduledShow(
+      name: 'Launch in Session',
+      location: 'Vienna, Austria',
+      start: tomorrow.add(const Duration(hours: 14)),
+      end: tomorrow.add(const Duration(hours: 16)),
+    ),
+    ScheduledShow(
+      name: 'Electronic Warfare',
+      location: 'Chicago, IL',
+      start: dayAfter.add(const Duration(hours: 16)),
+      end: dayAfter.add(const Duration(hours: 18)),
+    ),
+  ];
+}
+
 class _Api extends ApiService {
   @override
   Future<String?> fetchNowPlaying() async => null;
 
   @override
-  Future<ApiResponse> fetchArchive() async =>
-      ApiResponse(live: 'https://example.com/live', archive: _archive);
+  Future<ApiResponse> fetchArchive() async => ApiResponse(
+        live: 'https://example.com/live',
+        archive: _archive,
+        schedule: _broadcastSchedule(DateTime.now()),
+      );
 }
 
 class _Player extends ChangeNotifier with FakePlayerQueue {
@@ -199,14 +248,22 @@ void main() {
 
   final nowPlaying = _archive['Monday']!.shows.first.episodes[1];
 
-  testWidgets('live', skip: !_enabled, (tester) async {
+  testWidgets('live and schedule', skip: !_enabled, (tester) async {
+    final followedShow = _archive['Monday']!.shows[1];
+    await StorageService().toggleFollowShow(followedShow.id);
     await pumpApp(tester, _Player(isLive: true, isPlaying: true),
         desktop: false);
     await settle(tester);
     await capture('IMAGE1.PNG');
+
+    await tester.tap(find.byTooltip('Broadcast schedule'));
+    await settle(tester);
+    await capture('IMAGE5.PNG');
   });
 
   testWidgets('archive and show', skip: !_enabled, (tester) async {
+    final followedShow = _archive['Monday']!.shows[1];
+    await StorageService().toggleFollowShow(followedShow.id);
     await pumpApp(tester, _Player(isPlaying: true, currentEpisode: nowPlaying),
         desktop: false);
     await tester.tap(find.text('Archive'));
@@ -228,6 +285,8 @@ void main() {
   });
 
   testWidgets('desktop', skip: !_enabled, (tester) async {
+    final followedShow = _archive['Monday']!.shows[1];
+    await StorageService().toggleFollowShow(followedShow.id);
     await pumpApp(tester, _Player(isPlaying: true, currentEpisode: nowPlaying),
         desktop: true);
     await tester.tap(find.text('Archive'));

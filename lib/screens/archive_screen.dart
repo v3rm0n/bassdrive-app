@@ -63,8 +63,6 @@ class _ArchiveScreenState extends State<ArchiveScreen>
   List<String> get _days =>
       widget.availableDays ?? widget.archive.keys.toList();
 
-  bool get _hasAllDaysLoaded => _days.every(widget.archive.containsKey);
-
   @override
   void initState() {
     super.initState();
@@ -185,48 +183,14 @@ class _ArchiveScreenState extends State<ArchiveScreen>
 
   void _refreshFollowedShows() => setState(() {});
 
-  int get _totalShowsCount {
-    var total = 0;
-    for (final entry in widget.archive.values) {
-      total += entry.shows.length;
-    }
-    return total;
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final days = _days;
-    final badgeText = _hasAllDaysLoaded
-        ? '$_totalShowsCount SHOWS / ${days.length} DAYS'
-        : '${widget.archive.length}/${days.length} DAYS';
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Archive'),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: AppSpacing.md),
-            child: Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.sm,
-                vertical: 5,
-              ),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(AppRadii.sm),
-                border: Border.all(color: AppColors.outline),
-              ),
-              child: Text(
-                badgeText,
-                style: AppTypography.kicker(
-                  size: 10,
-                  color: AppColors.textSecondary,
-                ),
-              ),
-            ),
-          ),
-        ],
         bottom: _isSearching
             ? null
             : TabBar(
@@ -430,7 +394,7 @@ class _ArchiveScreenState extends State<ArchiveScreen>
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                '${day.toUpperCase()} SCHEDULE',
+                day.toUpperCase(),
                 style: AppTypography.kicker(
                   size: 10.5,
                   color: AppColors.signal,
@@ -528,12 +492,12 @@ class _ArchiveScreenState extends State<ArchiveScreen>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.star_border_rounded, color: AppColors.signal),
+              const Icon(Icons.podcasts_rounded, color: AppColors.signal),
               const SizedBox(height: AppSpacing.sm),
               Text('No followed shows yet', style: theme.textTheme.titleMedium),
               const SizedBox(height: AppSpacing.xs),
               Text(
-                'Follow any show to see its latest episodes here.',
+                'Tap Follow on any show to see its latest episodes here.',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodyMedium,
               ),

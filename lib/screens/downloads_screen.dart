@@ -143,7 +143,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
       ),
       body: Column(
         children: [
-          // Studio storage telemetry card
+          // Storage usage summary
           Container(
             margin: const EdgeInsets.all(AppSpacing.md),
             padding: const EdgeInsets.all(AppSpacing.md),
@@ -177,7 +177,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'OFFLINE STORAGE VAULT',
+                            'STORAGE',
                             style: AppTypography.kicker(
                               size: 10,
                               color: AppColors.signal,
@@ -185,7 +185,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            '${downloadedEpisodes.length} episodes / ${_formatStorageSize(totalBytes)} of $storageLimit',
+                            '${downloadedEpisodes.length} ${downloadedEpisodes.length == 1 ? 'episode' : 'episodes'} · ${_formatStorageSize(totalBytes)} of $storageLimit',
                             style: theme.textTheme.titleSmall,
                           ),
                         ],

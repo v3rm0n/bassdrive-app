@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../models/episode.dart';
 import '../models/scheduled_show.dart';
 import '../models/show.dart';
-import '../screens/listening_stats_screen.dart';
 import '../services/audio_player_service.dart';
 import '../services/download_service.dart';
 import '../services/storage_service.dart';
@@ -185,16 +184,6 @@ class _FullPlayerState extends State<FullPlayer> {
     if (mounted) {
       setState(() => _isFavourite = fav);
     }
-  }
-
-  void _showStats() {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (context) => ListeningStatsScreen(
-          storageService: widget.storageService,
-        ),
-      ),
-    );
   }
 
   void _openBroadcastSchedule() {
@@ -483,19 +472,165 @@ class _FullPlayerState extends State<FullPlayer> {
     final onOpenShow = widget.onOpenShow;
     _shownDownload = null;
 
-    final modeKicker = switch ((
-      widget.playerService.isReconnecting,
-      viewState.isLive,
-      isArchive
-    )) {
-      (true, _, _) => 'RECONNECTING LIVE',
-      (_, true, _) => 'LIVE STREAM DECK',
-      (_, _, true) => 'ARCHIVE PLAYBACK',
-      _ => 'BROADCAST DECK',
-    };
-
     final queueCount = widget.playerService.queue.length;
     final compactHeader = MediaQuery.sizeOf(context).width < 460;
+    final Widget? leadingHeader = isArchive && liveStreamUrl != null
+        ? OutlinedButton(
+            onPressed: () => widget.playerService.playLiveStream(liveStreamUrl),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.textPrimary,
+              backgroundColor: AppColors.surface,
+              side: const BorderSide(
+                color: AppColors.outlineStrong,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppRadii.sm),
+              ),
+              minimumSize: const Size(0, 32),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              padding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 6,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: const BoxDecoration(
+                    color: AppColors.onAir,
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.onAirGlow,
+                        blurRadius: 6,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 7),
+                Text(
+                  'Switch to live',
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: AppColors.textPrimary,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12,
+                      ),
+                ),
+              ],
+            ),
+          )
+        : widget.playerService.isReconnecting
+            ? Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: compactHeader ? AppSpacing.xs : AppSpacing.sm,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.onAirSurface,
+                  borderRadius: BorderRadius.circular(AppRadii.sm),
+                  border: Border.all(
+                    color: AppColors.onAir.withValues(alpha: 0.45),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: const BoxDecoration(
+                        color: AppColors.onAir,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Reconnecting…',
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                            color: AppColors.textPrimary,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 12,
+                          ),
+                    ),
+                  ],
+                ),
+              )
+            : null;
+
+    final actionButtons = IconButtonTheme(
+      data: compactHeader
+          ? IconButtonThemeData(
+              style: IconButton.styleFrom(
+                minimumSize: const Size(32, 38),
+                iconSize: 21,
+                padding: EdgeInsets.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            )
+          : IconButtonTheme.of(context),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          _buildSleepTimerButton(context),
+          IconButton(
+            tooltip: 'Up Next',
+            onPressed: _showUpNextSheet,
+            icon: Badge.count(
+              count: queueCount,
+              isLabelVisible: queueCount > 0,
+              backgroundColor: AppColors.signal,
+              textColor: AppColors.onSignal,
+              child: const Icon(Icons.queue_music_rounded),
+            ),
+          ),
+          if (isArchive) ...[
+            IconButton(
+              icon: Icon(
+                _isFavourite ? Icons.favorite : Icons.favorite_border,
+                color: _isFavourite
+                    ? AppColors.signal
+                    : AppColors.textSecondary,
+              ),
+              onPressed: _toggleFavourite,
+              tooltip: _isFavourite
+                  ? 'Remove from favourites'
+                  : 'Add to favourites',
+            ),
+            if (DownloadService.isSupported)
+              _buildDownloadButton(currentEpisode),
+          ],
+          if (link != null)
+            IconButton(
+              icon: const Icon(Icons.share_outlined),
+              tooltip: 'Copy link',
+              onPressed: () => copyLink(
+                context,
+                link,
+                successMessage:
+                    isArchive ? 'Episode link copied' : 'Link copied',
+              ),
+            ),
+          if (widget.schedule.isNotEmpty)
+            IconButton(
+              icon: const Icon(Icons.calendar_month_outlined),
+              tooltip: 'Broadcast schedule',
+              onPressed: _openBroadcastSchedule,
+            ),
+          IconButton(
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () => showSettingsSheet(
+              context,
+              storageService: widget.storageService,
+            ),
+            tooltip: 'Settings',
+          ),
+        ],
+      ),
+    );
+
     return Scaffold(
       body: SafeArea(
         child: Column(
@@ -508,183 +643,21 @@ class _FullPlayerState extends State<FullPlayer> {
                 AppSpacing.sm,
                 AppSpacing.xxs,
               ),
-              child: Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: AppSpacing.xs,
-                runSpacing: AppSpacing.xxs,
-                children: [
-                  isArchive && liveStreamUrl != null
-                      ? OutlinedButton(
-                          onPressed: () => widget.playerService
-                              .playLiveStream(liveStreamUrl),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.textPrimary,
-                            backgroundColor: AppColors.surface,
-                            side: const BorderSide(
-                              color: AppColors.outlineStrong,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(AppRadii.sm),
-                            ),
-                            minimumSize: const Size(0, 32),
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 6,
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 6,
-                                height: 6,
-                                decoration: const BoxDecoration(
-                                  color: AppColors.onAir,
-                                  shape: BoxShape.circle,
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: AppColors.onAirGlow,
-                                      blurRadius: 6,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 7),
-                              Text(
-                                'Switch to live',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .labelMedium
-                                    ?.copyWith(
-                                      color: AppColors.textPrimary,
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 12,
-                                    ),
-                              ),
-                            ],
-                          ),
-                        )
-                      : Container(
-                          padding: EdgeInsets.symmetric(
-                            horizontal:
-                                compactHeader ? AppSpacing.xs : AppSpacing.sm,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.surface,
-                            borderRadius: BorderRadius.circular(AppRadii.sm),
-                            border: Border.all(color: AppColors.outline),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 6,
-                                height: 6,
-                                decoration: BoxDecoration(
-                                  color: viewState.isPlaying
-                                      ? (viewState.isLive
-                                          ? AppColors.onAir
-                                          : AppColors.signal)
-                                      : AppColors.textMuted,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              Flexible(
-                                child: Text(
-                                  modeKicker,
-                                  style: AppTypography.kicker(
-                                    size: compactHeader ? 10 : 10.5,
-                                    color: AppColors.textSecondary,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                  IconButtonTheme(
-                    data: compactHeader
-                        ? IconButtonThemeData(
-                            style: IconButton.styleFrom(
-                              minimumSize: const Size(32, 38),
-                              iconSize: 21,
-                              padding: EdgeInsets.zero,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
-                          )
-                        : IconButtonTheme.of(context),
-                    child: Wrap(
+              child: leadingHeader != null
+                  ? Wrap(
+                      alignment: WrapAlignment.spaceBetween,
                       crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: AppSpacing.xs,
+                      runSpacing: AppSpacing.xxs,
                       children: [
-                        _buildSleepTimerButton(context),
-                        IconButton(
-                          tooltip: 'Up Next',
-                          onPressed: _showUpNextSheet,
-                          icon: Badge.count(
-                            count: queueCount,
-                            isLabelVisible: queueCount > 0,
-                            backgroundColor: AppColors.signal,
-                            textColor: AppColors.onSignal,
-                            child: const Icon(Icons.queue_music_rounded),
-                          ),
-                        ),
-                        if (isArchive) ...[
-                          IconButton(
-                            icon: Icon(
-                              _isFavourite
-                                  ? Icons.favorite
-                                  : Icons.favorite_border,
-                              color: _isFavourite
-                                  ? AppColors.signal
-                                  : AppColors.textSecondary,
-                            ),
-                            onPressed: _toggleFavourite,
-                            tooltip: _isFavourite
-                                ? 'Remove from favourites'
-                                : 'Add to favourites',
-                          ),
-                          if (DownloadService.isSupported)
-                            _buildDownloadButton(currentEpisode),
-                        ],
-                        if (link != null)
-                          IconButton(
-                            icon: const Icon(Icons.share_outlined),
-                            tooltip: 'Copy link',
-                            onPressed: () => copyLink(
-                              context,
-                              link,
-                              successMessage: isArchive
-                                  ? 'Episode link copied'
-                                  : 'Link copied',
-                            ),
-                          ),
-                        IconButton(
-                          icon: const Icon(Icons.bar_chart),
-                          onPressed: _showStats,
-                          tooltip: 'Listening stats',
-                        ),
-                        if (widget.schedule.isNotEmpty)
-                          IconButton(
-                            icon: const Icon(Icons.calendar_month_outlined),
-                            tooltip: 'Broadcast schedule',
-                            onPressed: _openBroadcastSchedule,
-                          ),
-                        IconButton(
-                          icon: const Icon(Icons.settings_outlined),
-                          onPressed: () => showSettingsSheet(
-                            context,
-                            storageService: widget.storageService,
-                          ),
-                          tooltip: 'Settings',
-                        ),
+                        leadingHeader,
+                        actionButtons,
                       ],
+                    )
+                  : Align(
+                      alignment: Alignment.centerRight,
+                      child: actionButtons,
                     ),
-                  ),
-                ],
-              ),
             ),
             Expanded(
               child: LayoutBuilder(

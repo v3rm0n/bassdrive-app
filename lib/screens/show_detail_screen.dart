@@ -65,18 +65,13 @@ class _ShowDetailScreenState extends State<ShowDetailScreen> {
     final theme = Theme.of(context);
     final filteredEpisodes = _filterEpisodes(widget.show.episodes);
 
+    final episodeCount = widget.show.episodes.length;
+
     return ColoredBox(
       color: AppColors.background,
       child: ReadableWidth(
         child: Scaffold(
           appBar: AppBar(
-            title: Text(
-              'SHOW ARCHIVE',
-              style: AppTypography.kicker(
-                size: 11,
-                color: AppColors.textSecondary,
-              ),
-            ),
             actions: [
               if (widget.show.episodes.isNotEmpty)
                 Padding(
@@ -129,29 +124,16 @@ class _ShowDetailScreenState extends State<ShowDetailScreen> {
                                 maxLines: 3,
                                 overflow: TextOverflow.ellipsis,
                               ),
-                              const SizedBox(height: 6),
+                              const SizedBox(height: 8),
                               Wrap(
                                 spacing: AppSpacing.sm,
+                                runSpacing: AppSpacing.xs,
                                 crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.surfaceRaised,
-                                      borderRadius:
-                                          BorderRadius.circular(AppRadii.xs),
-                                      border:
-                                          Border.all(color: AppColors.outline),
-                                    ),
-                                    child: Text(
-                                      '${widget.show.episodes.length} episodes in the archive',
-                                      style:
-                                          theme.textTheme.labelSmall?.copyWith(
-                                        color: AppColors.textSecondary,
-                                      ),
+                                  Text(
+                                    '$episodeCount ${episodeCount == 1 ? 'episode' : 'episodes'}',
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      color: AppColors.textSecondary,
                                     ),
                                   ),
                                   ValueListenableBuilder<int>(
@@ -160,18 +142,10 @@ class _ShowDetailScreenState extends State<ShowDetailScreen> {
                                     builder: (context, version, child) {
                                       final isFollowed = widget.storageService
                                           .isShowFollowedSync(widget.show.id);
-                                      return TextButton.icon(
+                                      return FollowShowButton(
+                                        isFollowed: isFollowed,
                                         onPressed: () => widget.storageService
                                             .toggleFollowShow(widget.show.id),
-                                        icon: Icon(
-                                          isFollowed
-                                              ? Icons.star_rounded
-                                              : Icons.star_border_rounded,
-                                          size: 18,
-                                        ),
-                                        label: Text(
-                                          isFollowed ? 'Following' : 'Follow',
-                                        ),
                                       );
                                     },
                                   ),

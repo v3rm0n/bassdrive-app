@@ -23,26 +23,28 @@ brew install --cask v3rm0n/tap/bassdrive-radio
 ```
 
 <p float="left">
-  <img src="/screenshots/IMAGE1.PNG" width="24%" />
-  <img src="/screenshots/IMAGE2.PNG" width="24%" /> 
-  <img src="/screenshots/IMAGE3.PNG" width="24%" />
-  <img src="/screenshots/IMAGE4.PNG" width="24%" />
+  <img src="/screenshots/IMAGE1.PNG" width="19%" />
+  <img src="/screenshots/IMAGE5.PNG" width="19%" />
+  <img src="/screenshots/IMAGE2.PNG" width="19%" />
+  <img src="/screenshots/IMAGE3.PNG" width="19%" />
+  <img src="/screenshots/IMAGE4.PNG" width="19%" />
 </p>
 
 <img src="/screenshots/DESKTOP.PNG" width="98%" />
 
 ## Features
 
-- **24/7 Live Broadcast**: Stream Bassdrive's round-the-clock Drum & Bass radio feed with live show metadata and a 174 BPM beat-reactive speaker cone
-- **Weekly Rotation Archive**: Browse archived shows grouped by broadcast day (Monday–Sunday), opening automatically on today's schedule with instant cross-schedule search
-- **Show & Episode Decks**: Explore show archives with a quick **Play latest** action, date-stamped episode rows, air-date metadata, and episode search
-- **Persistent Now-Playing Dock**: Control active live or archive playback from an always-accessible deck while browsing Archive, Favourites, or Downloads
+- **24/7 Live Radio**: Stream Bassdrive's round-the-clock Drum & Bass radio feed with live show metadata and a beat-reactive speaker cone
+- **Broadcast Schedule**: See what is on air now and up next in your local time, browse upcoming days, jump into matched show archives, and spot followed shows at a glance
+- **Weekly Archive**: Browse archived shows grouped by day (Monday–Sunday), follow shows for a **Following** feed, and search across all shows and episodes
+- **Show Pages**: Explore show archives with a quick **Play latest** action, date-stamped episode rows, air-date metadata, and episode search
+- **Mini Player**: Control active live or archive playback while browsing Archive, Favourites, or Downloads
 - **Progress & History Tracking**: Automatically saves your playback position every 5 seconds, resumes where you left off, and marks completed episodes
-- **Favourites Crate**: Bookmark episodes from any list or directly from the full player deck, with instant search and horizontal sort/show filter pills
-- **Offline Storage Vault**: Automatically caches played episodes for offline listening, with manual download support and a 2.0 GB storage capacity meter
-- **Session Telemetry**: Track total listening time and percentage split between the live stream and archived shows
+- **Favourites**: Save individual episodes with a heart from any list or the player, with instant search and sort/show filters
+- **Offline Downloads**: Automatically caches played episodes for offline listening, with manual download support and a 2.0 GB storage limit
+- **Listening Stats**: Track total listening time and split between live radio and archived shows, plus top shows and completion counts
 - **Background Playback**: Continue listening with native lock-screen and media notification controls
-- **Adaptive Cross-Platform Design**: Bundled offline typography (`Big Shoulders` + `Instrument Sans`), mobile bottom navigation, and a desktop studio console layout
+- **Adaptive Cross-Platform Design**: Bundled offline typography (`Big Shoulders` + `Instrument Sans`), mobile bottom navigation, and a desktop sidebar layout
 
 ## Getting Started
 
@@ -142,8 +144,8 @@ The app uses the Bassdrive JSON API:
 - Touch-optimized controls and swipe-to-delete download management
 
 ### Desktop (macOS, Windows & Linux)
-- 264px studio console sidebar with live speaker indicator and signal status footer
-- 960px readable rack column with persistent bottom transport dock
+- 264px navigation sidebar with live speaker indicator
+- 960px readable column with persistent bottom mini player
 - Mouse and keyboard friendly layout scaling
 
 ## Permissions

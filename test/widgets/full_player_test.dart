@@ -482,6 +482,8 @@ void main() {
 
     final switchToLive = find.text('Switch to live');
     expect(switchToLive, findsNothing);
+    expect(find.text('BROADCAST DECK'), findsNothing);
+    expect(find.text('LIVE STREAM DECK'), findsNothing);
     await player.playEpisode(_archiveEpisode);
     await tester.pump();
     expect(switchToLive, findsOneWidget);
@@ -491,6 +493,7 @@ void main() {
     expect(player.playLiveCalls, 1);
     expect(player.lastLiveUrl, liveUrl);
     expect(switchToLive, findsNothing);
+    expect(find.text('LIVE STREAM DECK'), findsNothing);
   });
 
   testWidgets('Switch to live is hidden without a live URL', (tester) async {

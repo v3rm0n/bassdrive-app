@@ -45,15 +45,18 @@ class MiniPlayer extends StatelessWidget {
 
         final kickerText =
             switch ((playerService.isReconnecting, isLive, isPlaying)) {
-          (true, _, _) => 'LIVE RECONNECTING',
-          (_, true, true) => 'LIVE ON AIR',
-          (_, true, false) => 'LIVE PAUSED',
-          _ => 'ARCHIVE DECK',
+          (true, _, _) => 'RECONNECTING',
+          (_, true, true) => 'LIVE',
+          (_, true, false) => 'LIVE · PAUSED',
+          (_, false, true) => 'ARCHIVE',
+          _ => 'ARCHIVE · PAUSED',
         };
         final liveTitle = playerService.liveNowPlaying ?? nowPlaying;
         final String headline = isLive
-            ? 'Bassdrive 24/7 Stream / ${liveTitle ?? "Worldwide Drum & Bass"}'
-            : '${episode!.title} / ${episode.dateLabel ?? episode.show}';
+            ? (liveTitle != null
+                ? 'Bassdrive Live · $liveTitle'
+                : 'Bassdrive Live')
+            : '${episode!.title} · ${episode.dateLabel ?? episode.show}';
 
         return Material(
           color: AppColors.surface,

@@ -399,15 +399,15 @@ void main() {
 
     await tester.tap(find.text('Archive'));
     await tester.pump();
-    expect(find.text('Bassdrive 24/7 Stream / First live mix'), findsOneWidget);
+    expect(find.text('Bassdrive Live · First live mix'), findsOneWidget);
 
     player.emitIcyTitle('Next live mix');
     await tester.pump();
-    expect(find.text('Bassdrive 24/7 Stream / Next live mix'), findsOneWidget);
+    expect(find.text('Bassdrive Live · Next live mix'), findsOneWidget);
 
     player.emitIcyTitle(null);
     await tester.pump();
-    expect(find.text('Bassdrive 24/7 Stream / Scheduled show'), findsOneWidget);
+    expect(find.text('Bassdrive Live · Scheduled show'), findsOneWidget);
   });
 
   testWidgets('FullPlayer and MiniPlayer show live reconnect status',
@@ -422,15 +422,15 @@ void main() {
 
     player.emitReconnecting(true);
     await tester.pump();
-    expect(find.text('RECONNECTING LIVE'), findsOneWidget);
+    expect(find.text('Reconnecting…'), findsOneWidget);
 
     await tester.tap(find.text('Archive'));
     await tester.pump();
-    expect(find.text('LIVE RECONNECTING'), findsOneWidget);
+    expect(find.text('RECONNECTING'), findsOneWidget);
 
     player.emitReconnecting(false);
     await tester.pump();
-    expect(find.text('LIVE RECONNECTING'), findsNothing);
+    expect(find.text('RECONNECTING'), findsNothing);
   });
 
   testWidgets('Offline startup shows saved Archive and Favourites', (
@@ -795,7 +795,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byTooltip('Unfollow show'), findsOneWidget);
 
-    await tester.tap(find.text('Following'));
+    await tester.tap(find.widgetWithText(Tab, 'Following'));
     await tester.pumpAndSettle();
     expect(find.text('LATEST FROM YOUR SHOWS'), findsOneWidget);
     expect(
@@ -961,7 +961,7 @@ void main() {
       expect(find.byType(MiniPlayer), findsOneWidget);
     }
 
-    await tester.tap(find.text('ARCHIVE DECK'));
+    await tester.tap(find.byType(MiniPlayer));
     await tester.pumpAndSettle();
     expect(find.byType(FullPlayer), findsOneWidget);
     expect(find.byType(MiniPlayer), findsNothing);

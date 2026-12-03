@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../models/episode.dart';
 import '../models/show.dart';
 import '../ui/theme/app_theme_tokens.dart';
 
@@ -19,21 +20,36 @@ class ShowListItem extends StatelessWidget {
     this.onToggleFollow,
   });
 
+  static String? _shortDate(Episode? episode) {
+    final date = episode?.date;
+    if (date == null) return episode?.dateLabel;
+    final month = Episode.monthNames[date.month - 1].substring(0, 3);
+    return '${date.day} $month ${date.year}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final count = show.episodes.length;
-    final latest = show.episodes.isEmpty ? null : show.episodes.first.dateLabel;
+    final latest =
+        show.episodes.isEmpty ? null : _shortDate(show.episodes.first);
     final countLabel = '$count ${count == 1 ? 'episode' : 'episodes'}';
+
+    final metaParts = [
+      countLabel,
+      if (latest != null) 'Latest $latest',
+    ];
 
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.md,
-            vertical: 12,
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            12,
+            AppSpacing.sm,
+            12,
           ),
           decoration: const BoxDecoration(
             border: Border(bottom: BorderSide(color: AppColors.outline)),
@@ -52,7 +68,7 @@ class ShowListItem extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: 5),
+                    const SizedBox(height: 4),
                     Wrap(
                       spacing: 8,
                       runSpacing: 4,
@@ -79,66 +95,79 @@ class ShowListItem extends StatelessWidget {
                               ),
                             ),
                           ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.surfaceRaised,
-                            borderRadius: BorderRadius.circular(AppRadii.xs),
-                            border: Border.all(color: AppColors.outline),
-                          ),
-                          child: Text(
-                            countLabel,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
+                        Text(
+                          metaParts.join(' · '),
+                          style: theme.textTheme.bodySmall,
                         ),
-                        if (latest != null)
-                          Text(
-                            'Latest $latest',
-                            style: theme.textTheme.bodySmall,
-                          ),
                       ],
                     ),
                   ],
                 ),
               ),
               const SizedBox(width: AppSpacing.xs),
-              if (onToggleFollow != null)
-                IconButton(
-                  tooltip: isFollowed ? 'Unfollow show' : 'Follow show',
-                  isSelected: isFollowed,
-                  onPressed: onToggleFollow,
-                  icon: const Icon(
-                    Icons.star_border_rounded,
-                    color: AppColors.textSecondary,
-                    size: 20,
-                  ),
-                  selectedIcon: const Icon(
-                    Icons.star_rounded,
-                    color: AppColors.signal,
-                    size: 20,
-                  ),
+              if (onToggleFollow != null) ...[
+                FollowShowButton(
+                  isFollowed: isFollowed,
+                  onPressed: onToggleFollow!,
                 ),
-              Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(AppRadii.sm),
-                  border: Border.all(color: AppColors.outline),
-                ),
-                child: const Icon(
-                  Icons.chevron_right_rounded,
-                  color: AppColors.textSecondary,
-                  size: 18,
-                ),
+                const SizedBox(width: AppSpacing.xxs),
+              ],
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: AppColors.textMuted,
+                size: 20,
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Explicit follow toggle for shows, distinct from the heart used to favourite
+/// individual episodes.
+class FollowShowButton extends StatelessWidget {
+  const FollowShowButton({
+    super.key,
+    required this.isFollowed,
+    required this.onPressed,
+  });
+
+  final bool isFollowed;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final foreground =
+        isFollowed ? AppColors.signal : AppColors.textSecondary;
+
+    return Tooltip(
+      message: isFollowed ? 'Unfollow show' : 'Follow show',
+      child: OutlinedButton.icon(
+        onPressed: onPressed,
+        icon: Icon(
+          isFollowed ? Icons.check_rounded : Icons.add_rounded,
+          size: 15,
+        ),
+        label: Text(isFollowed ? 'Following' : 'Follow'),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: foreground,
+          backgroundColor:
+              isFollowed ? AppColors.signalSurface : AppColors.surface,
+          side: BorderSide(
+            color: isFollowed ? AppColors.signal : AppColors.outlineStrong,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadii.sm),
+          ),
+          minimumSize: const Size(0, 32),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          textStyle: Theme.of(context).textTheme.labelMedium?.copyWith(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
         ),
       ),
     );

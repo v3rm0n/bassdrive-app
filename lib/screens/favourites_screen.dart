@@ -220,24 +220,12 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
         actions: [
           if (!_isLoading && _allFavouriteEpisodes.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.only(right: AppSpacing.xs),
+              padding: const EdgeInsets.only(right: AppSpacing.md),
               child: Center(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.sm,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(AppRadii.sm),
-                    border: Border.all(color: AppColors.outline),
-                  ),
-                  child: Text(
-                    '${_filteredEpisodes.length} SAVED',
-                    style: AppTypography.kicker(
-                      size: 10,
-                      color: AppColors.signal,
-                    ),
+                child: Text(
+                  '${_filteredEpisodes.length} saved',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: AppColors.textSecondary,
                   ),
                 ),
               ),
@@ -438,7 +426,7 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
               ),
               const SizedBox(height: AppSpacing.xs),
               Text(
-                'Tap the heart icon on any archived episode to save it to your crate.',
+                'Tap the heart on any episode to save it here.',
                 style: theme.textTheme.bodyMedium,
                 textAlign: TextAlign.center,
               ),

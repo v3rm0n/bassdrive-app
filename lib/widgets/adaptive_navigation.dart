@@ -119,53 +119,35 @@ class _DesktopLayout extends StatelessWidget {
                       AppSpacing.lg,
                       AppSpacing.lg,
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    child: Row(
                       children: [
-                        Row(
-                          children: [
-                            SpeakerCone(
-                              size: 34,
-                              isPlaying: isAudioPlaying,
-                              accent: isLiveAudio
-                                  ? AppColors.onAir
-                                  : AppColors.signal,
-                            ),
-                            const SizedBox(width: AppSpacing.xs),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.surfaceRaised,
-                                borderRadius:
-                                    BorderRadius.circular(AppRadii.xs),
-                                border: Border.all(color: AppColors.outline),
-                              ),
-                              child: Text(
-                                '174 BPM / 24/7',
-                                style: AppTypography.kicker(
-                                  size: 10,
-                                  color: AppColors.signal,
+                        SpeakerCone(
+                          size: 38,
+                          isPlaying: isAudioPlaying,
+                          accent: isLiveAudio
+                              ? AppColors.onAir
+                              : AppColors.signal,
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Bassdrive',
+                                style: AppTypography.display(
+                                  size: 34,
+                                  weight: FontWeight.w900,
+                                  height: 0.92,
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        Text(
-                          'Bassdrive',
-                          style: AppTypography.display(
-                            size: 42,
-                            weight: FontWeight.w900,
-                            height: 0.9,
+                              const SizedBox(height: 2),
+                              Text(
+                                'Worldwide drum & bass',
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            ],
                           ),
-                        ),
-                        const SizedBox(height: AppSpacing.xxs),
-                        Text(
-                          'Worldwide drum & bass',
-                          style: theme.textTheme.bodySmall,
                         ),
                       ],
                     ),
@@ -175,16 +157,6 @@ class _DesktopLayout extends StatelessWidget {
                     child: Divider(),
                   ),
                   const SizedBox(height: AppSpacing.sm),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.lg,
-                      vertical: AppSpacing.xxs,
-                    ),
-                    child: Text(
-                      'CONSOLE',
-                      style: AppTypography.kicker(size: 10),
-                    ),
-                  ),
                   Expanded(
                     child: ListView(
                       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -199,47 +171,6 @@ class _DesktopLayout extends StatelessWidget {
                             onTap: () =>
                                 onDestinationSelected(destination.index),
                           ),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    margin: const EdgeInsets.all(AppSpacing.md),
-                    padding: const EdgeInsets.all(AppSpacing.sm),
-                    decoration: BoxDecoration(
-                      color: AppColors.background,
-                      borderRadius: BorderRadius.circular(AppRadii.md),
-                      border: Border.all(color: AppColors.outline),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: isAudioPlaying
-                                ? (isLiveAudio
-                                    ? AppColors.onAir
-                                    : AppColors.signal)
-                                : AppColors.textMuted,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.xs),
-                        Expanded(
-                          child: Text(
-                            isAudioPlaying
-                                ? (isLiveAudio
-                                    ? 'SIGNAL: ON AIR'
-                                    : 'SIGNAL: ARCHIVE')
-                                : 'SIGNAL: STANDBY',
-                            style: AppTypography.kicker(
-                              size: 10.5,
-                              color: isAudioPlaying
-                                  ? AppColors.textPrimary
-                                  : AppColors.textMuted,
-                            ),
-                          ),
-                        ),
                       ],
                     ),
                   ),
@@ -332,33 +263,6 @@ class _SidebarItem extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (destination.isProminent)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: isSelected
-                          ? AppColors.signalSurface
-                          : AppColors.surfaceRaised,
-                      borderRadius: BorderRadius.circular(AppRadii.xs),
-                      border: Border.all(
-                        color: isSelected
-                            ? AppColors.signal
-                            : AppColors.outlineStrong,
-                      ),
-                    ),
-                    child: Text(
-                      'DECK',
-                      style: AppTypography.kicker(
-                        size: 9,
-                        color: isSelected
-                            ? AppColors.signal
-                            : AppColors.textSecondary,
-                      ),
-                    ),
-                  ),
               ],
             ),
           ),

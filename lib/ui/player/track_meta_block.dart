@@ -86,23 +86,14 @@ class TrackMetaBlock extends StatelessWidget {
           ),
         if (detail != null) ...[
           const SizedBox(height: AppSpacing.xs),
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.sm,
-              vertical: 4,
+          Text(
+            detail!,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: AppColors.textSecondary,
             ),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(AppRadii.sm),
-              border: Border.all(color: AppColors.outline),
-            ),
-            child: Text(
-              detail!,
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: AppColors.textSecondary,
-              ),
-              textAlign: align,
-            ),
+            textAlign: align,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
           ),
         ],
       ],

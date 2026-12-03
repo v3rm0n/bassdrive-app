@@ -386,8 +386,7 @@ class _BroadcastScheduleSheetState extends State<_BroadcastScheduleSheet> {
     final localizations = MaterialLocalizations.of(context);
     final tzName = now.timeZoneName.trim();
     final showTz = tzName.isNotEmpty && tzName.length <= 6;
-    final headerKicker =
-        showTz ? 'LIVE LINEUP · LOCAL TIME ($tzName)' : 'LIVE LINEUP · LOCAL TIME';
+    final headerKicker = showTz ? 'LOCAL TIME ($tzName)' : 'LOCAL TIME';
 
     final selectedDay = _selectedDay;
     final dayShows =
@@ -906,7 +905,7 @@ class _ScheduledShowRow extends StatelessWidget {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             const Icon(
-                              Icons.star_rounded,
+                              Icons.check_rounded,
                               size: 13,
                               color: AppColors.signal,
                             ),
@@ -1009,22 +1008,13 @@ class _ScheduledShowRow extends StatelessWidget {
             ),
           ] else if (onOpenArchive != null) ...[
             const SizedBox(width: AppSpacing.xs),
-            Center(
+            const Center(
               child: Tooltip(
                 message: 'Open show archive',
-                child: Container(
-                  width: 30,
-                  height: 30,
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(AppRadii.sm),
-                    border: Border.all(color: AppColors.outline),
-                  ),
-                  child: const Icon(
-                    Icons.chevron_right_rounded,
-                    color: AppColors.textSecondary,
-                    size: 18,
-                  ),
+                child: Icon(
+                  Icons.chevron_right_rounded,
+                  color: AppColors.textMuted,
+                  size: 20,
                 ),
               ),
             ),

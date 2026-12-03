@@ -181,14 +181,6 @@ class _ListeningStatsScreenState extends State<ListeningStatsScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'SESSION TELEMETRY',
-                              style: AppTypography.kicker(
-                                size: 10.5,
-                                color: AppColors.signal,
-                              ),
-                            ),
-                            const SizedBox(height: AppSpacing.xs),
-                            Text(
                               'Time listened',
                               style: theme.textTheme.bodyMedium,
                             ),
@@ -201,22 +193,10 @@ class _ListeningStatsScreenState extends State<ListeningStatsScreen> {
                                 height: 0.95,
                               ),
                             ),
-                            const SizedBox(height: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.surfaceRaised,
-                                borderRadius:
-                                    BorderRadius.circular(AppRadii.xs),
-                                border: Border.all(color: AppColors.outline),
-                              ),
-                              child: Text(
-                                _formatDurationDetailed(totalTime),
-                                style: theme.textTheme.labelMedium,
-                              ),
+                            const SizedBox(height: 4),
+                            Text(
+                              _formatDurationDetailed(totalTime),
+                              style: theme.textTheme.labelMedium,
                             ),
                             const SizedBox(height: AppSpacing.lg),
                             _SplitBar(

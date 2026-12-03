@@ -554,7 +554,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (_isLoading) {
       return _StatusScaffold(
-        kicker: 'SIGNAL ACQUISITION',
         children: [
           const SizedBox(
             width: 28,
@@ -573,8 +572,6 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     return _StatusScaffold(
-      kicker: 'CONNECTION LOST',
-      accentColor: AppColors.error,
       children: [
         Container(
           width: 48,
@@ -729,13 +726,9 @@ class _HomeScreenState extends State<HomeScreen> {
 class _StatusScaffold extends StatelessWidget {
   const _StatusScaffold({
     required this.children,
-    required this.kicker,
-    this.accentColor = AppColors.signal,
   });
 
   final List<Widget> children;
-  final String kicker;
-  final Color accentColor;
 
   @override
   Widget build(BuildContext context) {
@@ -756,14 +749,7 @@ class _StatusScaffold extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      kicker,
-                      style: AppTypography.kicker(color: accentColor),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    ...children,
-                  ],
+                  children: children,
                 ),
               ),
             ),
