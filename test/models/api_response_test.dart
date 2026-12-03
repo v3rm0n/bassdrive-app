@@ -32,6 +32,7 @@ void main() {
     };
 
     final response = ApiResponse.fromJson(json);
+    expect(response.schedule, isEmpty);
     expect(ApiResponse.fromJson(response.toJson()).toJson(), json);
     final restored = ApiResponse.fromJson(
       jsonDecode(jsonEncode(response.toJson())) as Map<String, dynamic>,
@@ -50,5 +51,40 @@ void main() {
       shows.last.episodes.map((episode) => episode.name),
       ['[2026.03.13] Next', '[2026.03.06] First'],
     );
+  });
+
+  test('schedule keeps valid slots in chronological order through caching', () {
+    final response = ApiResponse.fromJson({
+      'live': 'https://example.com/live',
+      'archive': <String, dynamic>{},
+      'schedule': [
+        {
+          'name': 'Later',
+          'start': '2026-12-04T06:00:00.000Z',
+          'end': '2026-12-04T08:00:00.000Z',
+        },
+        {'name': 'Missing times'},
+        {
+          'name': 'Overnight',
+          'location': 'London, UK',
+          'url': 'https://www.bassdrive.com/radio/overnight',
+          'start': '2026-12-03T23:00:00-05:00',
+          'end': '2026-12-04T01:00:00-05:00',
+        },
+        {
+          'name': 'Reversed',
+          'start': '2026-12-04T12:00:00.000Z',
+          'end': '2026-12-04T11:00:00.000Z',
+        },
+      ],
+    });
+
+    final cached = ApiResponse.fromJson(response.toJson());
+    expect(cached.schedule.map((show) => show.name), ['Overnight', 'Later']);
+    final overnight = cached.schedule.first;
+    expect(overnight.start, DateTime.utc(2026, 12, 4, 4));
+    expect(overnight.end, DateTime.utc(2026, 12, 4, 6));
+    expect(overnight.location, 'London, UK');
+    expect(overnight.url, 'https://www.bassdrive.com/radio/overnight');
   });
 }

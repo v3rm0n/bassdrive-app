@@ -1,5 +1,6 @@
 import 'package:bassdrive_radio/models/episode.dart';
 import 'package:bassdrive_radio/models/listening_progress.dart';
+import 'package:bassdrive_radio/models/scheduled_show.dart';
 import 'package:bassdrive_radio/screens/listening_stats_screen.dart';
 import 'package:bassdrive_radio/services/audio_player_service.dart';
 import 'package:bassdrive_radio/services/download_service.dart';
@@ -23,6 +24,36 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     await StorageService().initialize();
+  });
+
+  testWidgets('Radio shows the next broadcast and opens the schedule',
+      (tester) async {
+    final start = DateTime.now().toUtc().add(const Duration(hours: 1));
+    await tester.pumpWidget(MaterialApp(
+      home: FullPlayer(
+        playerService: _FakeAudioPlayerService(),
+        storageService: StorageService(),
+        liveStreamUrl: 'https://example.com/live',
+        schedule: [
+          ScheduledShow(
+            name: 'Test broadcast',
+            start: start,
+            end: start.add(const Duration(hours: 2)),
+            location: 'London, UK',
+          ),
+        ],
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Up next on Bassdrive · Test broadcast'),
+        findsOneWidget);
+    await tester.tap(find.byTooltip('Broadcast schedule'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Broadcast schedule'), findsOneWidget);
+    expect(find.text('Test broadcast'), findsOneWidget);
+    expect(find.textContaining('London, UK'), findsOneWidget);
   });
 
   for (final mini in [false, true]) {

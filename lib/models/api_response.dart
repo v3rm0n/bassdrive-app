@@ -1,11 +1,18 @@
 import 'archive_day.dart';
+import 'scheduled_show.dart';
 
 class ApiResponse {
   final String live;
   final Map<String, ArchiveDay> archive;
   final DateTime? updated;
+  final List<ScheduledShow> schedule;
 
-  ApiResponse({required this.live, required this.archive, this.updated});
+  ApiResponse({
+    required this.live,
+    required this.archive,
+    this.updated,
+    this.schedule = const [],
+  });
 
   /// Restores saved order unless decoding a raw network response.
   factory ApiResponse.fromJson(
@@ -41,10 +48,17 @@ class ApiResponse {
       updated = DateTime.tryParse(json['updated'] as String);
     }
 
+    final scheduleData = json['schedule'];
+    final schedule = <ScheduledShow>[
+      if (scheduleData is List)
+        ...scheduleData.map(ScheduledShow.tryParse).nonNulls,
+    ]..sort((a, b) => a.start.compareTo(b.start));
+
     return ApiResponse(
       live: json['live'] as String,
       archive: archiveMap,
       updated: updated,
+      schedule: List.unmodifiable(schedule),
     );
   }
 
@@ -53,6 +67,8 @@ class ApiResponse {
       'live': live,
       'archive': archive.map((key, value) => MapEntry(key, value.toJson())),
       if (updated != null) 'updated': updated!.toIso8601String(),
+      if (schedule.isNotEmpty)
+        'schedule': schedule.map((show) => show.toJson()).toList(),
     };
   }
 

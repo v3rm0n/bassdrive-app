@@ -494,6 +494,7 @@ class _HomeScreenState extends State<HomeScreen> {
               : FullPlayer(
                   playerService: _playerService,
                   liveStreamUrl: data?.live,
+                  schedule: data?.schedule ?? const [],
                   storageService: _storageService,
                   onOpenShow: _openEpisodeShow,
                 ),

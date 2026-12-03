@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/episode.dart';
+import '../models/scheduled_show.dart';
 import '../screens/listening_stats_screen.dart';
 import '../services/audio_player_service.dart';
 import '../services/download_service.dart';
@@ -10,6 +11,7 @@ import '../ui/player/volume_control.dart';
 import '../ui/theme/app_theme_tokens.dart';
 import '../utils/copy_link.dart';
 import '../utils/platform_utils.dart';
+import 'broadcast_schedule.dart';
 import 'settings_sheet.dart';
 
 class FullPlayer extends StatefulWidget {
@@ -18,6 +20,7 @@ class FullPlayer extends StatefulWidget {
   final DownloadService? downloadService;
   final String? liveStreamUrl;
   final String? nowPlaying;
+  final List<ScheduledShow> schedule;
   final void Function(Episode episode)? onOpenShow;
 
   const FullPlayer({
@@ -27,6 +30,7 @@ class FullPlayer extends StatefulWidget {
     required this.liveStreamUrl,
     this.downloadService,
     this.nowPlaying,
+    this.schedule = const [],
     this.onOpenShow,
   });
 
@@ -634,6 +638,13 @@ class _FullPlayerState extends State<FullPlayer> {
                           onPressed: _showStats,
                           tooltip: 'Listening stats',
                         ),
+                        if (widget.schedule.isNotEmpty)
+                          IconButton(
+                            icon: const Icon(Icons.calendar_today_outlined),
+                            tooltip: 'Broadcast schedule',
+                            onPressed: () =>
+                                showBroadcastSchedule(context, widget.schedule),
+                          ),
                         IconButton(
                           icon: const Icon(Icons.settings_outlined),
                           onPressed: () => showSettingsSheet(
@@ -701,6 +712,8 @@ class _FullPlayerState extends State<FullPlayer> {
                                       ? () => onOpenShow(currentEpisode)
                                       : null,
                                 ),
+                                if (!isArchive && widget.schedule.isNotEmpty)
+                                  UpcomingBroadcast(schedule: widget.schedule),
                                 SizedBox(height: scale.sectionSpacing),
                                 TimelineProgressRow(
                                   viewState: viewState,
