@@ -16,6 +16,7 @@ const PRECACHE_URLS = [
   'icons/Icon-192.png',
   'assets/AssetManifest.bin.json',
   'assets/FontManifest.json',
+  'assets/assets/sync/english.txt',
   'assets/fonts/MaterialIcons-Regular.otf',
   'assets/assets/google_fonts/BigShoulders-Bold.ttf',
   'assets/assets/google_fonts/BigShoulders-ExtraBold.ttf',

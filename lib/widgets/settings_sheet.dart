@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../screens/listening_stats_screen.dart';
 import '../services/download_service.dart';
 import '../services/storage_service.dart';
+import '../services/sync/app_sync_service.dart';
+import 'sync_settings_dialog.dart';
 import '../ui/theme/app_theme_tokens.dart';
 
 extension EndOfEpisodeBehaviorLabel on EndOfEpisodeBehavior {
@@ -63,7 +65,8 @@ Future<void> showSettingsSheet(
                   underline: const SizedBox.shrink(),
                   items: [
                     for (final option in EndOfEpisodeBehavior.values)
-                      DropdownMenuItem(value: option, child: Text(option.label)),
+                      DropdownMenuItem(
+                          value: option, child: Text(option.label)),
                   ],
                   onChanged: (option) async {
                     if (option != null) {
@@ -78,6 +81,16 @@ Future<void> showSettingsSheet(
               title: const Text('Listening stats'),
               onTap: () => Navigator.pop(context, true),
             ),
+            ListTile(
+              leading: const Icon(Icons.sync),
+              title: const Text('Sync across devices'),
+              onTap: () => showDialog<void>(
+                context: context,
+                builder: (context) => SyncSettingsDialog(
+                  service: AppSyncService.instance,
+                ),
+              ),
+            ),
             const Divider(color: AppColors.outline),
             ListTile(
               leading: const Icon(Icons.history),
@@ -85,8 +98,9 @@ Future<void> showSettingsSheet(
               onTap: () => _confirmReset(
                 context,
                 title: 'Clear listening progress?',
-                message:
-                    'Remove all saved playback positions and completion history?',
+                message: storageService.syncState == null
+                    ? 'Remove all saved playback positions and completion history?'
+                    : 'Remove playback positions and completion history on all linked devices?',
                 action: storageService.clearAllProgress,
               ),
             ),
@@ -100,8 +114,9 @@ Future<void> showSettingsSheet(
                 title: 'Clear all app state?',
                 message:
                     'Clear saved settings, favourites, followed shows, listening '
-                    'history, and the download list? Downloaded audio files stay '
-                    'on this device.',
+                    'history, and the download list on this device? '
+                    'Downloaded audio files stay on this device.'
+                    '${storageService.syncState == null ? '' : ' This also disconnects sync.'}',
                 action: storageService.clearAllAppState,
               ),
             ),

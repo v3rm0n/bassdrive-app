@@ -49,6 +49,10 @@ dependencies:
   cupertino_icons: ^1.0.9
   google_fonts: ^8.2.1
   html: ^0.15.7
+  bip340: ^0.3.1
+  cryptography: ^2.9.0
+  web_socket_channel: ^3.0.3
+  crypto: ^3.0.8
 
 dev_dependencies:
   flutter_test:
@@ -101,6 +105,7 @@ flutter:
   # App icon assets
   assets:
     - assets/icon/icon.png
+    - assets/sync/english.txt
     - assets/icon/icon_foreground.png
     # Bundled so text renders correctly offline; google_fonts picks these up
     # by filename instead of fetching over HTTP.

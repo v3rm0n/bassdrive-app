@@ -5,6 +5,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/api_response.dart';
 import '../models/episode.dart';
 import '../models/listening_progress.dart';
+import 'sync/nostr_sync_codec.dart';
+import 'sync/sync_record.dart';
+
+part 'storage_sync.dart';
 
 enum EndOfEpisodeBehavior { stop, nextInShow, handoffToLive }
 
@@ -31,6 +35,7 @@ class CachedArchive {
 
 class StorageService {
   static const Duration archiveCacheTtl = Duration(hours: 1);
+  static const String _syncKey = 'nostr_sync_v1';
   static const String _progressKey = 'listening_progress';
   static const String _completedKey = 'completed_episodes';
   static const String _favouritesKey = 'favourite_episodes';
@@ -53,6 +58,8 @@ class StorageService {
   Set<String>? _completedCache;
   Set<String> _followedShowsCache = {};
   Future<void>? _appStateWrite;
+  StoredSyncState? _storedSyncState;
+  final _syncChanges = ValueNotifier<int>(0);
   final ValueNotifier<int> _favouritesVersion = ValueNotifier<int>(0);
   final ValueNotifier<int> _followedShowsVersion = ValueNotifier<int>(0);
   final ValueNotifier<int> _progressVersion = ValueNotifier<int>(0);
@@ -80,6 +87,7 @@ class StorageService {
 
   Future<void> initialize() async {
     _prefs = await SharedPreferences.getInstance();
+    _storedSyncState = _readSyncState();
     final savedVolume = _prefs!.get(_playbackVolumeKey);
     _playbackVolume = savedVolume is double ? savedVolume.clamp(0.0, 1.0) : 1.0;
     _favouritesCache = (_prefs!.getStringList(_favouritesKey) ?? []).toSet();
@@ -132,11 +140,16 @@ class StorageService {
           await _prefs!.setStringList(_followedShowsKey, next.toList());
       if (!saved) throw StateError('Could not save followed shows');
       _followedShowsCache = next;
+      await _rememberSyncChange(
+        SyncField.followedShow,
+        showId,
+        shouldFollow ? true : null,
+      );
       _followedShowsVersion.value++;
     });
   }
 
-  // Keep cached settings and followed shows in sync with app-state resets.
+  // Serialize sync imports, local mutations, and app-state resets.
   Future<void> _queueAppStateWrite(Future<void> Function() write) async {
     final previous = _appStateWrite;
     final completion = Completer<void>();
@@ -236,13 +249,16 @@ class StorageService {
     return cache.contains(episodeId);
   }
 
-  Future<void> saveProgress(ListeningProgress progress) async {
-    if (_prefs == null) await initialize();
+  Future<void> saveProgress(ListeningProgress progress) =>
+      _queueAppStateWrite(() async {
+        if (_prefs == null) await initialize();
 
-    final key = '$_progressKey.${progress.episodeId}';
-    await _prefs!.setString(key, jsonEncode(progress.toJson()));
-    _progressVersion.value++;
-  }
+        final key = '$_progressKey.${progress.episodeId}';
+        await _prefs!.setString(key, jsonEncode(progress.toJson()));
+        await _rememberSyncChange(
+            SyncField.progress, progress.episodeId, progress.toJson());
+        _progressVersion.value++;
+      });
 
   Future<void> saveLastPlayedEpisode(Episode episode) async {
     if (_prefs == null) await initialize();
@@ -337,16 +353,18 @@ class StorageService {
     return sorted.take(limit).toList();
   }
 
-  Future<void> markEpisodeCompleted(String episodeId) async {
-    if (_prefs == null) await initialize();
+  Future<void> markEpisodeCompleted(String episodeId) =>
+      _queueAppStateWrite(() async {
+        if (_prefs == null) await initialize();
 
-    final completed = _ensureCompletedCache();
-    if (completed.add(episodeId)) {
-      await _prefs!.setStringList(_completedKey, completed.toList());
-    }
+        final completed = _ensureCompletedCache();
+        if (completed.add(episodeId)) {
+          await _prefs!.setStringList(_completedKey, completed.toList());
+          await _rememberSyncChange(SyncField.completed, episodeId, true);
+        }
 
-    _progressVersion.value++;
-  }
+        _progressVersion.value++;
+      });
 
   Future<List<String>> getCompletedEpisodes() async {
     if (_prefs == null) await initialize();
@@ -358,31 +376,33 @@ class StorageService {
     return _ensureCompletedCache().contains(episodeId);
   }
 
-  Future<void> clearProgress(String episodeId) async {
-    if (_prefs == null) await initialize();
+  Future<void> clearProgress(String episodeId) => _queueAppStateWrite(() async {
+        if (_prefs == null) await initialize();
 
-    final key = '$_progressKey.$episodeId';
-    await _prefs!.remove(key);
-    _progressVersion.value++;
-  }
+        final key = '$_progressKey.$episodeId';
+        await _prefs!.remove(key);
+        await _rememberSyncChange(SyncField.progress, episodeId, null);
+        _progressVersion.value++;
+      });
 
-  Future<void> clearAllProgress() async {
-    if (_prefs == null) await initialize();
+  Future<void> clearAllProgress() => _queueAppStateWrite(() async {
+        if (_prefs == null) await initialize();
 
-    // Remove all progress keys
-    final allKeys = _prefs!.getKeys().where(
-          (key) => key.startsWith('$_progressKey.'),
-        );
-    for (final key in allKeys) {
-      await _prefs!.remove(key);
-    }
-    _completedCache?.clear();
-    await _prefs!.remove(_completedKey);
-    await clearLastPlayedEpisode();
-    _progressVersion.value++;
-  }
+        // Remove all progress keys
+        final allKeys = _prefs!.getKeys().where(
+              (key) => key.startsWith('$_progressKey.'),
+            );
+        for (final key in allKeys) {
+          await _prefs!.remove(key);
+        }
+        _completedCache?.clear();
+        await _prefs!.remove(_completedKey);
+        await clearLastPlayedEpisode();
+        await _rememberSyncChange(SyncField.progressReset, '', true);
+        _progressVersion.value++;
+      });
 
-  /// Clears ALL app state from SharedPreferences - USE WITH CAUTION
+  /// Clears all local app state, including the sync link.
   Future<void> clearAllAppState() {
     return _queueAppStateWrite(() async {
       if (_prefs == null) await initialize();
@@ -390,6 +410,8 @@ class StorageService {
       _favouritesCache?.clear();
       _completedCache?.clear();
       await _prefs!.clear();
+      _storedSyncState = null;
+      _syncChanges.value++;
       _followedShowsCache.clear();
       _autoDownloadEnabled.value =
           _prefs!.getBool(_autoDownloadEnabledKey) ?? false;
@@ -403,24 +425,31 @@ class StorageService {
 
   // ==================== FAVOURITES ====================
 
-  Future<void> addToFavourites(String episodeId) async {
-    if (_prefs == null) await initialize();
+  Future<void> addToFavourites(String episodeId) =>
+      _updateFavourite(episodeId, favourite: true);
 
-    final favourites = _ensureFavouritesCache();
-    if (favourites.add(episodeId)) {
-      await _prefs!.setStringList(_favouritesKey, favourites.toList());
+  Future<void> removeFromFavourites(String episodeId) =>
+      _updateFavourite(episodeId, favourite: false);
+
+  Future<void> _updateFavourite(String episodeId, {bool? favourite}) {
+    return _queueAppStateWrite(() async {
+      if (_prefs == null) await initialize();
+      final favourites = Set.of(_ensureFavouritesCache());
+      final shouldSave = favourite ?? !favourites.contains(episodeId);
+      final changed =
+          shouldSave ? favourites.add(episodeId) : favourites.remove(episodeId);
+      if (!changed) return;
+      if (!await _prefs!.setStringList(_favouritesKey, favourites.toList())) {
+        throw StateError('Could not save favourites');
+      }
+      _favouritesCache = favourites;
+      await _rememberSyncChange(
+        SyncField.favourite,
+        episodeId,
+        shouldSave ? true : null,
+      );
       _favouritesVersion.value++;
-    }
-  }
-
-  Future<void> removeFromFavourites(String episodeId) async {
-    if (_prefs == null) await initialize();
-
-    final favourites = _ensureFavouritesCache();
-    if (favourites.remove(episodeId)) {
-      await _prefs!.setStringList(_favouritesKey, favourites.toList());
-      _favouritesVersion.value++;
-    }
+    });
   }
 
   Future<bool> isFavourite(String episodeId) async {
@@ -438,13 +467,7 @@ class StorageService {
     return Set<String>.from(_ensureFavouritesCache());
   }
 
-  Future<void> toggleFavourite(String episodeId) async {
-    if (await isFavourite(episodeId)) {
-      await removeFromFavourites(episodeId);
-    } else {
-      await addToFavourites(episodeId);
-    }
-  }
+  Future<void> toggleFavourite(String episodeId) => _updateFavourite(episodeId);
 
   // ==================== LISTENING TIME TRACKING ====================
 

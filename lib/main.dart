@@ -15,6 +15,7 @@ import 'services/api_service.dart';
 import 'services/audio_player_service.dart';
 import 'services/download_service.dart';
 import 'services/storage_service.dart';
+import 'services/sync/app_sync_service.dart';
 import 'ui/theme/app_theme_tokens.dart';
 import 'utils/platform_utils.dart';
 import 'utils/theme.dart';
@@ -64,6 +65,7 @@ void main() async {
       androidNotificationOngoing: true,
     ),
   );
+  AppSyncService.instance.start();
   runApp(BassdriveApp(playerService: playerService));
 }
 
