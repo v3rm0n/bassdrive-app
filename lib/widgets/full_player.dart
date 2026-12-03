@@ -465,7 +465,7 @@ class _FullPlayerState extends State<FullPlayer> {
     };
 
     final queueCount = widget.playerService.queue.length;
-    final compactHeader = isArchive && MediaQuery.sizeOf(context).width < 460;
+    final compactHeader = MediaQuery.sizeOf(context).width < 460;
     return Scaffold(
       body: SafeArea(
         child: Column(
@@ -481,24 +481,59 @@ class _FullPlayerState extends State<FullPlayer> {
               child: Wrap(
                 alignment: WrapAlignment.spaceBetween,
                 crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: AppSpacing.xs,
+                runSpacing: AppSpacing.xxs,
                 children: [
                   isArchive && liveStreamUrl != null
-                      ? OutlinedButton.icon(
+                      ? OutlinedButton(
                           onPressed: () => widget.playerService
                               .playLiveStream(liveStreamUrl),
-                          icon: const Icon(Icons.sensors_rounded, size: 16),
-                          label: const Text('Switch to live'),
                           style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.onAir,
-                            backgroundColor: AppColors.onAirSurface,
-                            side: const BorderSide(color: AppColors.onAir),
-                            shape: const StadiumBorder(),
-                            minimumSize: const Size(0, 36),
-                            padding: EdgeInsets.symmetric(
-                              horizontal: compactHeader
-                                  ? AppSpacing.xxs
-                                  : AppSpacing.xs,
+                            foregroundColor: AppColors.textPrimary,
+                            backgroundColor: AppColors.surface,
+                            side: const BorderSide(
+                              color: AppColors.outlineStrong,
                             ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(AppRadii.sm),
+                            ),
+                            minimumSize: const Size(0, 32),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: const BoxDecoration(
+                                  color: AppColors.onAir,
+                                  shape: BoxShape.circle,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: AppColors.onAirGlow,
+                                      blurRadius: 6,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 7),
+                              Text(
+                                'Switch to live',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .labelMedium
+                                    ?.copyWith(
+                                      color: AppColors.textPrimary,
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 12,
+                                    ),
+                              ),
+                            ],
                           ),
                         )
                       : Container(
@@ -543,7 +578,7 @@ class _FullPlayerState extends State<FullPlayer> {
                     data: compactHeader
                         ? IconButtonThemeData(
                             style: IconButton.styleFrom(
-                              minimumSize: const Size(40, 48),
+                              minimumSize: const Size(36, 40),
                               padding: EdgeInsets.zero,
                               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             ),
@@ -692,14 +727,15 @@ class _FullPlayerState extends State<FullPlayer> {
                                           const Duration(seconds: 30))
                                       : null,
                                 ),
-                                if (PlatformUtils.isDesktop ||
-                                    PlatformUtils.isWeb)
+                                if (PlatformUtils.supportsVolumeControl) ...[
+                                  const SizedBox(height: AppSpacing.lg),
                                   SizedBox(
-                                    width: 240,
+                                    width: 204,
                                     child: VolumeControl(
                                       playerService: widget.playerService,
                                     ),
                                   ),
+                                ],
                               ],
                             ),
                           ),

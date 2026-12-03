@@ -16,6 +16,20 @@ class PlatformUtils {
     return platformIsMacOS || platformIsWindows || platformIsLinux;
   }
 
+  /// Whether software volume controls should be shown.
+  ///
+  /// Mobile browsers (especially iOS Safari/PWA, where HTMLMediaElement.volume
+  /// is read-only) rely on hardware volume buttons just like native mobile apps.
+  static bool get supportsVolumeControl {
+    final override = debugIsDesktopOverride;
+    if (override != null) return override;
+    if (kIsWeb) {
+      return defaultTargetPlatform != TargetPlatform.iOS &&
+          defaultTargetPlatform != TargetPlatform.android;
+    }
+    return isDesktop;
+  }
+
   static bool get isMobile {
     if (kIsWeb) return false;
     return platformIsIOS || platformIsAndroid;

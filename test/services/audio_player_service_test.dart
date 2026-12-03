@@ -922,6 +922,40 @@ void main() {
     expect(service.isPlaying, isTrue);
   });
 
+  test('web playback does not get stuck loading on stalled buffering events',
+      () async {
+    var now = DateTime(2026, 11, 18, 6, 16);
+    final webBackend = _AudioBackend();
+    final webDownloads = _Downloads();
+    webDownloads.local.complete(null);
+    final webService = AudioPlayerService(
+      player: webBackend,
+      downloads: webDownloads,
+      now: () => now,
+      isWeb: true,
+    );
+    addTearDown(webService.dispose);
+
+    await webService.playLiveStream('https://example.com/live');
+    await webService.playEpisode(episode);
+    expect(webService.state, PlayerState.playing);
+    expect(webService.isLoading, isFalse);
+
+    // Simulate just_audio_web firing HTML5 `stalled` -> ProcessingState.buffering
+    // while audio continues playing without ever firing `canplaythrough`.
+    webBackend.processingState = audio.ProcessingState.buffering;
+    webBackend.events
+        .add(audio.PlayerState(true, audio.ProcessingState.buffering));
+    expect(webService.state, PlayerState.playing);
+    expect(webService.isPlaying, isTrue);
+    expect(webService.isLoading, isFalse);
+
+    // Pausing still transitions cleanly to paused.
+    await webService.pause();
+    expect(webService.state, PlayerState.paused);
+    expect(webService.isPlaying, isFalse);
+  });
+
   test('normalizeStreamUrl upgrades Bassdrive archive HTTP links to HTTPS', () {
     expect(
       AudioPlayerService.normalizeStreamUrl(

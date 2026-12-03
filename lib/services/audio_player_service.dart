@@ -16,6 +16,7 @@ class AudioPlayerService extends ChangeNotifier {
   final StorageService _storageService = StorageService();
   final DownloadService _downloadService;
   final DateTime Function() _now;
+  final bool _isWeb;
   int _request = 0;
   bool _changingSource = false;
   bool _playOnSourceLoad = true;
@@ -68,14 +69,25 @@ class AudioPlayerService extends ChangeNotifier {
   Timer? _listeningTimeTimer;
   static const _listeningTimeInterval = Duration(seconds: 10);
 
+  // just_audio_web transitions to ProcessingState.buffering on HTML5 `stalled`
+  // / `waiting` and only clears it on `canplaythrough` (which iOS Safari often
+  // never re-emits for long progressive MP3s), freezing just_audio's own
+  // position extrapolation while audio keeps playing.
+  Timer? _webPositionTimer;
+  Duration _webPositionAnchor = Duration.zero;
+  DateTime? _webPositionAnchorTime;
+  static const _webPositionTick = Duration(milliseconds: 500);
+
   AudioPlayerService({
     AudioPlayer? player,
     DownloadService? downloads,
     DateTime Function()? now,
     List<Duration>? liveReconnectDelays,
+    @visibleForTesting bool isWeb = kIsWeb,
   })  : _player = player ?? AudioPlayer(),
         _downloadService = downloads ?? DownloadService(),
         _now = now ?? DateTime.now,
+        _isWeb = isWeb,
         _liveReconnectDelays = liveReconnectDelays == null
             ? _defaultLiveReconnectDelays
             : List.unmodifiable(liveReconnectDelays) {
@@ -127,6 +139,10 @@ class AudioPlayerService extends ChangeNotifier {
     _subscriptions.add(_player.positionStream.listen((position) {
       if (_changingSource || _isEpisodeRestored) return;
       _position = position;
+      if (_webPositionTimer != null) {
+        _webPositionAnchor = position;
+        _webPositionAnchorTime = _now();
+      }
       notifyListeners();
     }));
     _subscriptions.add(_player.durationStream.listen((duration) {
@@ -163,14 +179,20 @@ class AudioPlayerService extends ChangeNotifier {
       }
     }
 
+    final webStalledBuffering = _isWeb &&
+        processing == ProcessingState.buffering &&
+        playing &&
+        !_isReconnecting;
     _state = switch (processing) {
       ProcessingState.loading => PlayerState.loading,
-      ProcessingState.buffering =>
-        playing ? PlayerState.buffering : PlayerState.paused,
+      ProcessingState.buffering => webStalledBuffering
+          ? PlayerState.playing
+          : (playing ? PlayerState.buffering : PlayerState.paused),
       ProcessingState.ready =>
         playing ? PlayerState.playing : PlayerState.paused,
       ProcessingState.completed || ProcessingState.idle => PlayerState.idle,
     };
+    _syncWebPositionTicker(active: webStalledBuffering && !_isLive);
     final episode = _currentEpisode;
     if (processing == ProcessingState.completed && episode != null) {
       final pauseOnCompletion = _sleepTimerEndOfEpisode;
@@ -220,10 +242,48 @@ class AudioPlayerService extends ChangeNotifier {
   }
 
   void _reportError(Object error) {
+    _stopWebPositionTicker();
     _error = error.toString();
     _state = PlayerState.error;
     _stopListeningTimeTracking();
     notifyListeners();
+  }
+
+  void _syncWebPositionTicker({required bool active}) {
+    if (!active) {
+      _stopWebPositionTicker();
+      return;
+    }
+    if (_webPositionTimer != null) return;
+    _webPositionAnchor = _position;
+    _webPositionAnchorTime = _now();
+    _webPositionTimer = Timer.periodic(_webPositionTick, (_) {
+      final anchorTime = _webPositionAnchorTime;
+      if (anchorTime == null ||
+          _changingSource ||
+          _isLive ||
+          !isPlaying ||
+          _player.processingState != ProcessingState.buffering) {
+        _stopWebPositionTicker();
+        return;
+      }
+      final elapsed = _now().difference(anchorTime);
+      if (elapsed <= Duration.zero) return;
+      var next = _webPositionAnchor + elapsed;
+      if (_duration > Duration.zero && next > _duration) {
+        next = _duration;
+      }
+      if (next != _position) {
+        _position = next;
+        notifyListeners();
+      }
+    });
+  }
+
+  void _stopWebPositionTicker() {
+    _webPositionTimer?.cancel();
+    _webPositionTimer = null;
+    _webPositionAnchorTime = null;
   }
 
   void _clearLiveReconnect() {
@@ -564,6 +624,7 @@ class AudioPlayerService extends ChangeNotifier {
         (_player.audioSource != null &&
             _player.processingState != ProcessingState.idle);
     final request = ++_request;
+    _stopWebPositionTicker();
     _stopListeningTimeTracking();
     _downloadService.cancelAutoDownloads();
     _changingSource = true;
@@ -744,6 +805,7 @@ class AudioPlayerService extends ChangeNotifier {
   }
 
   Future<void> pause() async {
+    _stopWebPositionTicker();
     if (!_isLive) {
       await _player.pause();
       return;
@@ -792,11 +854,18 @@ class AudioPlayerService extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    if (_webPositionTimer != null) {
+      _webPositionAnchor = position;
+      _webPositionAnchorTime = _now();
+      _position = position;
+      notifyListeners();
+    }
     await _player.seek(position);
   }
 
   Future<void> stop() async {
     final request = ++_request;
+    _stopWebPositionTicker();
     _showContext = null;
     _clearLiveReconnect();
     _liveActive = false;
@@ -832,6 +901,7 @@ class AudioPlayerService extends ChangeNotifier {
   @override
   void dispose() {
     _clearLiveReconnect();
+    _stopWebPositionTicker();
     _sleepTimer?.cancel();
     _sleepDeadline = null;
     _stopListeningTimeTracking();

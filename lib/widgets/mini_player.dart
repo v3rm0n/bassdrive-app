@@ -160,7 +160,7 @@ class MiniPlayer extends StatelessWidget {
                               size: 22,
                             ),
                           ),
-                        if ((PlatformUtils.isDesktop || PlatformUtils.isWeb) &&
+                        if (PlatformUtils.supportsVolumeControl &&
                             MediaQuery.sizeOf(context).width >= 720)
                           SizedBox(
                             width: 148,
