@@ -196,7 +196,8 @@ class AudioPlayerService extends ChangeNotifier {
 
   bool _continueAfterEpisode(Episode episode) {
     if (hasQueue) {
-      unawaited(playQueuedAt(0));
+      final next = _queue.removeAt(0);
+      unawaited(Future.microtask(() => playEpisode(next)));
       return true;
     }
 
@@ -205,13 +206,14 @@ class AudioPlayerService extends ChangeNotifier {
     if (behavior == EndOfEpisodeBehavior.nextInShow && showContext != null) {
       final index = showContext.indexWhere((item) => item.id == episode.id);
       if (index >= 0 && index + 1 < showContext.length) {
-        unawaited(playEpisode(showContext[index + 1], showEpisodes: showContext));
+        unawaited(Future.microtask(() =>
+            playEpisode(showContext[index + 1], showEpisodes: showContext)));
         return true;
       }
     }
     final liveUrl = _liveStreamUrl;
     if (behavior == EndOfEpisodeBehavior.handoffToLive && liveUrl != null) {
-      unawaited(playLiveStream(liveUrl));
+      unawaited(Future.microtask(() => playLiveStream(liveUrl)));
       return true;
     }
     return false;
@@ -557,6 +559,10 @@ class AudioPlayerService extends ChangeNotifier {
       {Episode? episode,
       Duration? startPosition,
       bool releasePreviousSource = false}) async {
+    final shouldStopPrevious = releasePreviousSource ||
+        _player.playing ||
+        (_player.audioSource != null &&
+            _player.processingState != ProcessingState.idle);
     final request = ++_request;
     _stopListeningTimeTracking();
     _downloadService.cancelAutoDownloads();
@@ -580,8 +586,9 @@ class AudioPlayerService extends ChangeNotifier {
 
     try {
       if (request != _request) return;
-      if (releasePreviousSource) {
-        // Release the previous connection before loading the live edge again.
+      if (shouldStopPrevious) {
+        // Release the previous connection and reset playing state so the next
+        // source loads cleanly and starts via _play() on every platform.
         await _player.stop();
         if (request != _request) return;
       }
@@ -857,6 +864,11 @@ class _PlayerMediaHandler extends BaseAudioHandler with SeekHandler {
 
   void updatePlayback(PlayerEvent playerEvent) {
     final event = playerEvent.playbackEvent;
+    if (_service._changingSource &&
+        (event.processingState == ProcessingState.idle ||
+            event.processingState == ProcessingState.completed)) {
+      return;
+    }
     if (_service.isLive &&
         (_service._liveNeedsReconnect ||
             _service.isReconnecting ||

@@ -898,6 +898,30 @@ void main() {
     expect(downloads.autoDownloads, isEmpty);
   });
 
+  test('switching between archive and live stops the prior source first',
+      () async {
+    downloads.local.complete(null);
+    await service.playEpisode(episode);
+    expect(backend.stopVolumes, isEmpty);
+    expect(service.isPlaying, isTrue);
+    expect(service.isLive, isFalse);
+
+    // Archive -> Live stops the archive player before loading live.
+    await service.playLiveStream('https://example.com/live');
+    expect(backend.stopVolumes, hasLength(1));
+    expect(backend.loaded, Uri.parse('https://example.com/live'));
+    expect(service.isLive, isTrue);
+    expect(service.isPlaying, isTrue);
+
+    // Live -> Archive stops the live stream before loading the episode.
+    await service.playEpisode(episode);
+    expect(backend.stopVolumes, hasLength(2));
+    expect(backend.loaded, Uri.parse(episode.encodedUrl));
+    expect(service.isLive, isFalse);
+    expect(service.currentEpisode?.id, episode.id);
+    expect(service.isPlaying, isTrue);
+  });
+
   test('normalizeStreamUrl upgrades Bassdrive archive HTTP links to HTTPS', () {
     expect(
       AudioPlayerService.normalizeStreamUrl(
