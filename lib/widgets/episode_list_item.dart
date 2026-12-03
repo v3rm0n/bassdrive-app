@@ -125,7 +125,9 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
   Future<void> _playEpisode() async {
     final episode = widget.episode;
     final player = widget.playerService;
-    if (player.currentEpisode?.id != episode.id || player.hasError) {
+    if (player.currentEpisode?.id != episode.id ||
+        player.hasError ||
+        player.isEpisodeRestored) {
       await player.playEpisode(episode, showEpisodes: widget.show?.episodes);
       if (!mounted || player.currentEpisode?.id != episode.id) return;
       if (player.hasError) {

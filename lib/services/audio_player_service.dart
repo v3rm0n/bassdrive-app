@@ -590,9 +590,13 @@ class AudioPlayerService extends ChangeNotifier {
         localPath = await _downloadService.getLocalPath(episode.id);
         if (startPosition == null) {
           final progress = await _storageService.getProgress(episode.id);
-          startPosition = progress != null && !progress.isCompleted
-              ? progress.position
-              : Duration.zero;
+          if (progress != null &&
+              !progress.isCompleted &&
+              progress.position > Duration.zero) {
+            startPosition = progress.position;
+          }
+        } else if (startPosition <= Duration.zero) {
+          startPosition = null;
         }
       }
       if (request != _request) return;
@@ -614,10 +618,21 @@ class AudioPlayerService extends ChangeNotifier {
               : Uri.file(localPath),
           tag: item);
       _mediaHandler.publish(item);
-      await _applyVolume();
+      unawaited(_applyVolume());
+      final seekAfterLoad = kIsWeb && startPosition != null;
+      await _player.setAudioSource(
+        source,
+        initialPosition: seekAfterLoad ? null : startPosition,
+      );
       if (request != _request) return;
-      await _player.setAudioSource(source, initialPosition: startPosition);
-      if (request != _request) return;
+      if (seekAfterLoad) {
+        try {
+          await _player.seek(startPosition);
+        } catch (seekError) {
+          debugPrint('Failed to seek after web load: $seekError');
+        }
+        if (request != _request) return;
+      }
       _position = _player.position;
       _duration = _player.duration ?? Duration.zero;
       if (_isLive) {

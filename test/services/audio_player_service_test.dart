@@ -847,6 +847,7 @@ void main() {
 
     await service.playEpisode(episode);
 
+    expect(backend.lastInitialPosition, isNull);
     expect(backend.position, Duration.zero);
     expect(service.isPlaying, isTrue);
   });
@@ -858,6 +859,18 @@ void main() {
 
     await service.playEpisode(episode);
 
+    expect(backend.lastInitialPosition, isNull);
+    expect(backend.position, Duration.zero);
+    expect(service.isPlaying, isTrue);
+  });
+
+  test('unplayed episodes omit initialPosition when loading audio source',
+      () async {
+    downloads.local.complete(null);
+
+    await service.playEpisode(episode);
+
+    expect(backend.lastInitialPosition, isNull);
     expect(backend.position, Duration.zero);
     expect(service.isPlaying, isTrue);
   });
@@ -963,6 +976,7 @@ class _AudioBackend extends Fake implements audio.AudioPlayer {
   final pauseVolumes = <double>[];
   final stopVolumes = <double>[];
   Completer<void>? pendingStop;
+  Duration? lastInitialPosition;
 
   @override
   Future<Duration?> setAudioSource(audio.AudioSource source,
@@ -970,6 +984,7 @@ class _AudioBackend extends Fake implements audio.AudioPlayer {
       int? initialIndex,
       Duration? initialPosition}) async {
     sourceLoads++;
+    lastInitialPosition = initialPosition;
     if (loadFailures > 0) {
       loadFailures--;
       throw audio.PlayerException(2, 'load failed', 0);
