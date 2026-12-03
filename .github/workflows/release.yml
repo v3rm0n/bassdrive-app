@@ -106,13 +106,20 @@ jobs:
           flutter build apk --release
           flutter build appbundle --release
 
+      - name: Stage Android release artifacts
+        run: |
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk \
+            build/app/outputs/bundle/release/app-release.aab dist/
+
       - name: Upload Android artifacts
         uses: actions/upload-artifact@v4
         with:
           name: release-android
           path: |
-            build/app/outputs/flutter-apk/app-release.apk
-            build/app/outputs/bundle/release/app-release.aab
+            dist/app-release.apk
+            dist/app-release.aab
+          if-no-files-found: error
 
   build-macos:
     name: Build macOS App
@@ -514,6 +521,7 @@ jobs:
             ./artifacts/Bassdrive-Radio-Linux.deb
             ./artifacts/Bassdrive-Radio-Linux.tar.gz
             ./artifacts/SHA256SUMS.txt
+          fail_on_unmatched_files: true
           name: Release ${{ github.ref_name }}
           draft: false
           prerelease: false
