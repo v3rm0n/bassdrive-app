@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:bassdrive_radio/models/api_response.dart';
+import 'package:bassdrive_radio/models/archive_day.dart';
+import 'package:bassdrive_radio/models/show.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -86,5 +88,68 @@ void main() {
     expect(overnight.end, DateTime.utc(2026, 12, 4, 6));
     expect(overnight.location, 'London, UK');
     expect(overnight.url, 'https://www.bassdrive.com/radio/overnight');
+  });
+
+  test('v2 manifest resolves relative URLs in weekday order', () {
+    final manifest = ApiManifest.fromJson(
+      {
+        'live': 'https://bassdrive.radioca.st/stream',
+        'archive': {
+          'Friday': '/v2/archive/friday.json',
+          'Monday': '/v2/archive/monday.json',
+        },
+        'schedule': '/v2/schedule.json',
+        'updated': '2026-12-03T05:47:56.740035Z',
+      },
+      baseUri: Uri.parse('https://bd.maido.io/v2/api.json'),
+    );
+
+    expect(manifest.live, 'https://bassdrive.radioca.st/stream');
+    expect(manifest.scheduleUrl, 'https://bd.maido.io/v2/schedule.json');
+    expect(manifest.updated, DateTime.utc(2026, 12, 3, 5, 47, 56, 740, 35));
+    expect(manifest.archiveDayUrls.keys.toList(), ['Monday', 'Friday']);
+    expect(
+      manifest.archiveDayUrls['Monday'],
+      'https://bd.maido.io/v2/archive/monday.json',
+    );
+  });
+
+  test('ApiResponse merges loaded v2 archive days and preserves day URLs', () {
+    final initial = ApiResponse(
+      live: 'https://example.com/live',
+      archive: const {},
+      archiveDayUrls: const {
+        'Monday': 'https://bd.maido.io/v2/archive/monday.json',
+        'Friday': 'https://bd.maido.io/v2/archive/friday.json',
+      },
+      updated: DateTime.utc(2026, 12, 3, 5),
+    );
+
+    expect(initial.days, ['Monday', 'Friday']);
+    expect(initial.hasAllArchiveDays, isFalse);
+    expect(initial.unloadedDays, ['Monday', 'Friday']);
+
+    final withFriday = initial.withArchiveDays({
+      'Friday': ArchiveDay(
+        day: 'Friday',
+        shows: [Show(name: 'Friday Show', episodes: [])],
+      ),
+    });
+    expect(withFriday.isDayLoaded('Friday'), isTrue);
+    expect(withFriday.isDayLoaded('Monday'), isFalse);
+    expect(withFriday.unloadedDays, ['Monday']);
+
+    final withBoth = withFriday.withArchiveDays({
+      'Monday': ArchiveDay(
+        day: 'Monday',
+        shows: [Show(name: 'Monday Show', episodes: [])],
+      ),
+    });
+    expect(withBoth.hasAllArchiveDays, isTrue);
+    expect(withBoth.archive.keys.toList(), ['Monday', 'Friday']);
+
+    final roundTripped = ApiResponse.fromJson(withBoth.toJson());
+    expect(roundTripped.archiveDayUrls, initial.archiveDayUrls);
+    expect(roundTripped.archive.keys.toList(), ['Monday', 'Friday']);
   });
 }

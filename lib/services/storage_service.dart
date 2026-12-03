@@ -8,7 +8,29 @@ import '../models/listening_progress.dart';
 
 enum EndOfEpisodeBehavior { stop, nextInShow, handoffToLive }
 
+class CachedArchive {
+  const CachedArchive({
+    required this.response,
+    this.fetchedAt,
+  });
+
+  final ApiResponse response;
+  final DateTime? fetchedAt;
+
+  bool isFresh({
+    DateTime? now,
+    Duration ttl = StorageService.archiveCacheTtl,
+  }) {
+    final current = (now ?? DateTime.now()).toUtc();
+    final reference = (fetchedAt ?? response.updated)?.toUtc();
+    if (reference == null) return false;
+    if (current.isBefore(reference)) return false;
+    return current.difference(reference) < ttl;
+  }
+}
+
 class StorageService {
+  static const Duration archiveCacheTtl = Duration(hours: 1);
   static const String _progressKey = 'listening_progress';
   static const String _completedKey = 'completed_episodes';
   static const String _favouritesKey = 'favourite_episodes';
@@ -18,6 +40,7 @@ class StorageService {
   static const String _autoDownloadEnabledKey = 'auto_download_enabled';
   static const String _endOfEpisodeBehaviorKey = 'end_of_episode_behavior';
   static const String _archiveCacheKey = 'cached_archive_response';
+  static const String _archiveCacheFetchedAtKey = 'cached_archive_fetched_at';
   static const String _lastPlayedEpisodeKey = 'last_played_episode';
   static const String _playbackVolumeKey = 'playback_volume';
 
@@ -157,23 +180,43 @@ class StorageService {
     });
   }
 
-  Future<void> saveCachedArchive(ApiResponse response) async {
+  Future<void> saveCachedArchive(
+    ApiResponse response, {
+    DateTime? fetchedAt,
+  }) async {
     if (_prefs == null) await initialize();
 
     await _prefs!.setString(_archiveCacheKey, jsonEncode(response.toJson()));
+    if (fetchedAt != null) {
+      await _prefs!.setString(
+        _archiveCacheFetchedAtKey,
+        fetchedAt.toUtc().toIso8601String(),
+      );
+    } else {
+      await _prefs!.remove(_archiveCacheFetchedAtKey);
+    }
   }
 
-  Future<ApiResponse?> getCachedArchive() async {
+  Future<CachedArchive?> getCachedArchiveEntry() async {
     try {
       if (_prefs == null) await initialize();
 
       final cached = _prefs!.getString(_archiveCacheKey);
       if (cached == null) return null;
 
-      return ApiResponse.fromJson(jsonDecode(cached) as Map<String, dynamic>);
+      final response =
+          ApiResponse.fromJson(jsonDecode(cached) as Map<String, dynamic>);
+      final rawFetchedAt = _prefs!.get(_archiveCacheFetchedAtKey);
+      final fetchedAt =
+          rawFetchedAt is String ? DateTime.tryParse(rawFetchedAt) : null;
+      return CachedArchive(response: response, fetchedAt: fetchedAt);
     } catch (_) {
       return null;
     }
+  }
+
+  Future<ApiResponse?> getCachedArchive() async {
+    return (await getCachedArchiveEntry())?.response;
   }
 
   Set<String> _ensureFavouritesCache() {

@@ -94,11 +94,13 @@ class HomeScreen extends StatefulWidget {
     this.apiService,
     this.playerService,
     this.storageService,
+    this.now,
   });
 
   final ApiService? apiService;
   final AudioPlayerService? playerService;
   final StorageService? storageService;
+  final DateTime Function()? now;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -109,13 +111,18 @@ class _HomeScreenState extends State<HomeScreen> {
   late final AudioPlayerService _playerService;
   late final StorageService _storageService;
   late final bool _ownsPlayerService;
+  late final DateTime Function() _now;
 
   int _currentIndex = 0;
   final Set<int> _visitedTabs = {0};
   ApiResponse? _apiResponse;
+  DateTime? _archiveFetchedAt;
   bool _isLoading = true;
   int _archiveRequestId = 0;
   int _lastAppliedArchiveRequestId = 0;
+  final Set<String> _loadingArchiveDays = {};
+  final Set<String> _failedArchiveDays = {};
+  final Map<String, Future<void>> _inFlightDayRequests = {};
   Timer? _nowPlayingTimer;
   bool _fetchingNowPlaying = false;
 
@@ -133,6 +140,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _playerService = widget.playerService ?? AudioPlayerService();
     _storageService = widget.storageService ?? StorageService();
     _ownsPlayerService = widget.playerService == null;
+    _now = widget.now ?? DateTime.now;
 
     _lastIsPlaying = _playerService.isPlaying;
     _lastIsLive = _playerService.isLive;
@@ -260,29 +268,70 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _loadData() async {
     setState(() => _isLoading = _apiResponse == null);
 
-    final cached = await _storageService.getCachedArchive();
+    final cachedEntry = await _storageService.getCachedArchiveEntry();
     if (!mounted) return;
-    if (cached != null && _apiResponse == null) {
-      _playerService.setLiveStreamUrl(cached.live);
+    if (cachedEntry != null && _apiResponse == null) {
+      _archiveFetchedAt = cachedEntry.fetchedAt;
+      _playerService.setLiveStreamUrl(cachedEntry.response.live);
       setState(() {
-        _apiResponse = cached;
+        _apiResponse = cachedEntry.response;
         _isLoading = false;
       });
+      if (cachedEntry.isFresh(now: _now())) {
+        _startNowPlayingPolling();
+        return;
+      }
     }
 
     await _fetchArchive();
   }
 
-  Future<void> _refreshArchive() => _fetchArchive(showRefreshError: true);
+  Future<void> _refreshArchive({
+    String? activeDay,
+    bool loadAllDays = false,
+  }) async {
+    final refreshed = await _fetchArchive(
+      showRefreshError: true,
+      forceRefresh: true,
+    );
+    if (!refreshed || !mounted) return;
+    if (loadAllDays) {
+      await _ensureAllArchiveDaysLoaded();
+    } else if (activeDay != null) {
+      await _ensureArchiveDayLoaded(activeDay);
+    }
+  }
 
-  Future<void> _fetchArchive({bool showRefreshError = false}) async {
+  void _startNowPlayingPolling() {
+    unawaited(_refreshNowPlaying());
+    _nowPlayingTimer ??= Timer.periodic(
+      const Duration(minutes: 2),
+      (_) => unawaited(_refreshNowPlaying()),
+    );
+  }
+
+  void _persistArchiveCache(ApiResponse response, {DateTime? fetchedAt}) {
+    unawaited(
+      _storageService
+          .saveCachedArchive(response, fetchedAt: fetchedAt)
+          .catchError((Object error) {
+        debugPrint('Error saving archive cache: $error');
+      }),
+    );
+  }
+
+  Future<bool> _fetchArchive({
+    bool showRefreshError = false,
+    bool forceRefresh = false,
+  }) async {
     // A slow startup fetch must not overwrite a successful pull-to-refresh.
     final requestId = ++_archiveRequestId;
-    final ApiResponse response;
+    final previous = _apiResponse;
+    final ApiResponse fetched;
     try {
-      response = await _apiService.fetchArchive();
+      fetched = await _apiService.fetchArchive();
     } catch (_) {
-      if (!mounted || requestId != _archiveRequestId) return;
+      if (!mounted || requestId != _archiveRequestId) return false;
       if (_apiResponse == null) {
         setState(() => _isLoading = false);
       } else if (showRefreshError) {
@@ -292,25 +341,102 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         );
       }
-      return;
+      return false;
     }
 
-    if (!mounted || requestId < _lastAppliedArchiveRequestId) return;
+    if (!mounted || requestId < _lastAppliedArchiveRequestId) return false;
     _lastAppliedArchiveRequestId = requestId;
-    _playerService.setLiveStreamUrl(response.live);
+
+    // Preserve cached archive days when the server manifest has not changed.
+    final sameVersion = !forceRefresh &&
+        previous != null &&
+        fetched.archive.isEmpty &&
+        previous.archive.isNotEmpty &&
+        fetched.updated != null &&
+        fetched.updated == previous.updated;
+
+    final nextResponse =
+        sameVersion ? fetched.withArchiveDays(previous.archive) : fetched;
+    final fetchedAt = _now().toUtc();
+    _archiveFetchedAt = fetchedAt;
+
+    if (!sameVersion) {
+      _loadingArchiveDays.clear();
+      _failedArchiveDays.clear();
+      _inFlightDayRequests.clear();
+    }
+
+    _playerService.setLiveStreamUrl(nextResponse.live);
     setState(() {
-      _apiResponse = response;
+      _apiResponse = nextResponse;
       _isLoading = false;
     });
-    unawaited(
-        _storageService.saveCachedArchive(response).catchError((Object error) {
-      debugPrint('Error saving archive cache: $error');
-    }));
-    unawaited(_refreshNowPlaying());
-    _nowPlayingTimer ??= Timer.periodic(
-      const Duration(minutes: 2),
-      (_) => unawaited(_refreshNowPlaying()),
-    );
+    _persistArchiveCache(nextResponse, fetchedAt: fetchedAt);
+    _startNowPlayingPolling();
+    if (_currentIndex == 2) {
+      unawaited(_maybeLoadFavouritesArchive());
+    }
+    return true;
+  }
+
+  Future<void> _ensureArchiveDayLoaded(String day) {
+    final data = _apiResponse;
+    if (data == null || data.isDayLoaded(day)) return Future.value();
+    final url = data.archiveDayUrls[day];
+    if (url == null) return Future.value();
+
+    final existing = _inFlightDayRequests[day];
+    if (existing != null) return existing;
+
+    final requestId = _lastAppliedArchiveRequestId;
+    final future = _fetchArchiveDay(day, url, requestId);
+    _inFlightDayRequests[day] = future;
+    return future;
+  }
+
+  Future<void> _fetchArchiveDay(String day, String url, int requestId) async {
+    setState(() {
+      _failedArchiveDays.remove(day);
+      _loadingArchiveDays.add(day);
+    });
+
+    try {
+      final archiveDay = await _apiService.fetchArchiveDay(day, url);
+      if (!mounted || requestId != _lastAppliedArchiveRequestId) return;
+      final current = _apiResponse;
+      if (current == null) return;
+      final updated = current.withArchiveDays({day: archiveDay});
+      setState(() {
+        _apiResponse = updated;
+        _loadingArchiveDays.remove(day);
+        _failedArchiveDays.remove(day);
+      });
+      _persistArchiveCache(updated, fetchedAt: _archiveFetchedAt);
+    } catch (_) {
+      if (!mounted || requestId != _lastAppliedArchiveRequestId) return;
+      setState(() {
+        _loadingArchiveDays.remove(day);
+        _failedArchiveDays.add(day);
+      });
+    } finally {
+      _inFlightDayRequests.remove(day);
+    }
+  }
+
+  Future<void> _ensureAllArchiveDaysLoaded() async {
+    final data = _apiResponse;
+    if (data == null || data.hasAllArchiveDays) return;
+    await Future.wait([
+      for (final day in data.unloadedDays) _ensureArchiveDayLoaded(day),
+    ]);
+  }
+
+  Future<void> _maybeLoadFavouritesArchive() async {
+    final data = _apiResponse;
+    if (data == null || data.hasAllArchiveDays) return;
+    final favourites = await _storageService.getFavouriteIds();
+    if (!mounted || favourites.isEmpty) return;
+    await _ensureAllArchiveDaysLoaded();
   }
 
   Future<void> _refreshNowPlaying() async {
@@ -330,6 +456,9 @@ class _HomeScreenState extends State<HomeScreen> {
       _visitedTabs.add(index);
       _currentIndex = index;
     });
+    if (index == 2) {
+      unawaited(_maybeLoadFavouritesArchive());
+    }
   }
 
   void _navigateToPlayer() {
@@ -505,9 +634,14 @@ class _HomeScreenState extends State<HomeScreen> {
               ? _archiveStatus(context)
               : ArchiveScreen(
                   archive: data.archive,
+                  availableDays: data.days,
+                  loadingDays: Set.unmodifiable(_loadingArchiveDays),
+                  failedDays: Set.unmodifiable(_failedArchiveDays),
                   playerService: _playerService,
                   storageService: _storageService,
                   onPlayEpisode: _navigateToPlayer,
+                  onRequestDay: _ensureArchiveDayLoaded,
+                  onRequestAllDays: _ensureAllArchiveDaysLoaded,
                   onRefresh: _refreshArchive,
                 ),
         ),
@@ -517,6 +651,8 @@ class _HomeScreenState extends State<HomeScreen> {
               ? _archiveStatus(context)
               : FavouritesScreen(
                   archive: data.archive,
+                  isArchiveLoading:
+                      !data.hasAllArchiveDays && _loadingArchiveDays.isNotEmpty,
                   playerService: _playerService,
                   storageService: _storageService,
                   onPlayEpisode: _navigateToPlayer,

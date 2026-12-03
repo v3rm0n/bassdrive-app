@@ -111,9 +111,9 @@ Key screens in active navigation are configured in `lib/main.dart`:
 
 ### 2. Archive Browser
 - Shows grouped by day (Monday-Sunday)
-- Day tabs for browsing
+- Day tabs for browsing (loaded on demand from v2 per-day endpoints)
 - Show search support
-- Data source: `https://bd.maido.io/api.json`
+- Data source: `https://bd.maido.io/v2/api.json` (cached for 1 hour)
 
 ### 3. Show Details
 - Episode list per show
@@ -244,7 +244,7 @@ flutter analyze
 
 ### Updating API Logic
 - Primary file: `lib/services/api_service.dart`
-- Current endpoint constant: `https://bd.maido.io/api.json`
+- Current endpoint constant: `https://bd.maido.io/v2/api.json`
 
 ### Persisting New Local Data
 - Use `StorageService()`

@@ -494,6 +494,184 @@ void main() {
     expect(saved?.days, fresh.days);
   });
 
+  testWidgets('Fresh hourly cache skips API fetch until TTL expires', (
+    tester,
+  ) async {
+    final storage = StorageService();
+    final now = DateTime.utc(2026, 12, 3, 6, 30);
+    final cached = _archiveResponse({'Monday': 'Cached Monday'});
+    await storage.saveCachedArchive(
+      cached,
+      fetchedAt: DateTime.utc(2026, 12, 3, 6, 0),
+    );
+
+    final freshApi = _RefreshApiService(
+      _archiveResponse({'Monday': 'Fresh Monday'}),
+      _archiveResponse({'Monday': 'Refreshed Monday'}),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: HomeScreen(
+          apiService: freshApi,
+          playerService: _FakeAudioPlayerService(),
+          storageService: storage,
+          now: () => now,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(freshApi.fetchCallCount, 0);
+    await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cached Monday'), findsOneWidget);
+
+    // Once an hour has passed, startup refreshes from the API.
+    final staleApi = _RefreshApiService(
+      _archiveResponse({'Monday': 'Fresh Monday'}),
+      _archiveResponse({'Monday': 'Refreshed Monday'}),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: HomeScreen(
+          key: UniqueKey(),
+          apiService: staleApi,
+          playerService: _FakeAudioPlayerService(),
+          storageService: storage,
+          now: () => DateTime.utc(2026, 12, 3, 7, 1),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(staleApi.fetchCallCount, 1);
+    await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    expect(find.text('Fresh Monday'), findsOneWidget);
+  });
+
+  testWidgets('v2 API loads Radio first, fetches days on demand and retries', (
+    tester,
+  ) async {
+    final storage = StorageService();
+    final mondayShow = Show(
+      name: 'Monday Beats',
+      episodes: [
+        Episode(
+          name: '[2026.12.01] Opening',
+          show: 'Monday Beats',
+          url: 'https://example.com/monday.mp3',
+          encodedUrl: 'https://example.com/monday.mp3',
+        ),
+      ],
+    );
+    final fridayShow = Show(
+      name: 'Friday Bass',
+      episodes: [
+        Episode(
+          name: '[2026.12.02] Guest Mix',
+          show: 'Friday Bass',
+          url: 'https://example.com/friday.mp3',
+          encodedUrl: 'https://example.com/friday.mp3',
+        ),
+      ],
+    );
+    final api = _V2ProgressiveApiService(
+      updated: DateTime.utc(2026, 12, 3, 5),
+      days: {
+        'Monday': ArchiveDay(day: 'Monday', shows: [mondayShow]),
+        'Friday': ArchiveDay(day: 'Friday', shows: [fridayShow]),
+      },
+      failingDaysOnce: {'Friday'},
+    );
+
+    await tester.pumpWidget(_archiveTestApp(api));
+    await tester.pumpAndSettle();
+
+    // First load shows Radio immediately without fetching any archive days.
+    expect(find.byType(FullPlayer), findsOneWidget);
+    expect(api.manifestCalls, 1);
+    expect(api.dayFetchCalls, isEmpty);
+
+    // Opening Archive fetches only the active day tab (Monday, since today is
+    // not in the two-day test manifest and ArchiveScreen falls back to index 1).
+    await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    expect(api.dayFetchCalls, ['Monday']);
+    expect(find.text('Monday Beats'), findsOneWidget);
+
+    // Switching to Friday fetches Friday on demand; first attempt fails and
+    // offers a retry button that recovers cleanly.
+    await tester.tap(find.text('Fri'));
+    await tester.pumpAndSettle();
+    expect(api.dayFetchCalls, ['Monday', 'Friday']);
+    expect(find.text('Could not load Friday archive'), findsOneWidget);
+
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(api.dayFetchCalls, ['Monday', 'Friday', 'Friday']);
+    expect(find.text('Friday Bass'), findsOneWidget);
+
+    // Both days are persisted in the cache.
+    final cached = await storage.getCachedArchive();
+    expect(cached?.archive.keys.toList(), ['Monday', 'Friday']);
+  });
+
+  testWidgets('Stale cache with unchanged v2 updated preserves cached days', (
+    tester,
+  ) async {
+    final storage = StorageService();
+    final updated = DateTime.utc(2026, 12, 3, 5);
+    final cached = ApiResponse(
+      live: 'https://example.com/live',
+      updated: updated,
+      archiveDayUrls: const {
+        'Monday': 'https://bd.maido.io/v2/archive/monday.json',
+      },
+      archive: {
+        'Monday': ArchiveDay(
+          day: 'Monday',
+          shows: [Show(name: 'Preserved Show', episodes: [])],
+        ),
+      },
+    );
+    await storage.saveCachedArchive(
+      cached,
+      fetchedAt: DateTime.utc(2026, 12, 3, 5, 0),
+    );
+
+    final api = _V2ProgressiveApiService(
+      updated: updated,
+      days: {
+        'Monday': ArchiveDay(
+          day: 'Monday',
+          shows: [Show(name: 'Should Not Refetch', episodes: [])],
+        ),
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: HomeScreen(
+          apiService: api,
+          playerService: _FakeAudioPlayerService(),
+          storageService: storage,
+          now: () => DateTime.utc(2026, 12, 3, 6, 30),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(api.manifestCalls, 1);
+    await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    expect(api.dayFetchCalls, isEmpty);
+    expect(find.text('Preserved Show'), findsOneWidget);
+  });
+
   testWidgets('Archive pull-to-refresh handles empty days and failed fetches', (
     tester,
   ) async {
@@ -1151,6 +1329,46 @@ class _FailingApiService extends ApiService {
   Future<ApiResponse> fetchArchive() {
     fetchCallCount += 1;
     throw Exception('backend unreachable');
+  }
+}
+
+class _V2ProgressiveApiService extends ApiService {
+  _V2ProgressiveApiService({
+    required this.updated,
+    required this.days,
+    Set<String> failingDaysOnce = const {},
+  }) : _failingDaysOnce = Set.of(failingDaysOnce);
+
+  final DateTime updated;
+  final Map<String, ArchiveDay> days;
+  final Set<String> _failingDaysOnce;
+  int manifestCalls = 0;
+  final List<String> dayFetchCalls = [];
+
+  @override
+  Future<String?> fetchNowPlaying() async => null;
+
+  @override
+  Future<ApiResponse> fetchArchive() async {
+    manifestCalls++;
+    return ApiResponse(
+      live: 'https://example.com/live',
+      archive: const {},
+      archiveDayUrls: {
+        for (final day in days.keys)
+          day: 'https://bd.maido.io/v2/archive/${day.toLowerCase()}.json',
+      },
+      updated: updated,
+    );
+  }
+
+  @override
+  Future<ArchiveDay> fetchArchiveDay(String day, String url) async {
+    dayFetchCalls.add(day);
+    if (_failingDaysOnce.remove(day)) {
+      throw Exception('temporary failure for $day');
+    }
+    return days[day]!;
   }
 }
 
