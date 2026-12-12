@@ -1,8 +1,7 @@
 class Episode {
   static final RegExp _datePattern = RegExp(r'\[(\d{4})\.(\d{2})\.(\d{2})\]');
 
-  static final RegExp _compactDate =
-      RegExp(r'^(\d{4})(\d{2})(\d{2})-\d{6}-');
+  static final RegExp _compactDate = RegExp(r'^(\d{4})(\d{2})(\d{2})-\d{6}-');
 
   final String name;
   final String show;
@@ -54,8 +53,10 @@ class Episode {
       final month = int.parse(match.group(2)!);
       final day = int.parse(match.group(3)!);
       final parsed = DateTime(year, month, day);
-      if (year > 0 && parsed.year == year &&
-          parsed.month == month && parsed.day == day) {
+      if (year > 0 &&
+          parsed.year == year &&
+          parsed.month == month &&
+          parsed.day == day) {
         return parsed;
       }
     }

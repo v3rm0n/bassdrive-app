@@ -466,11 +466,6 @@ class StorageService {
     return _ensureFavouritesCache().contains(episodeId);
   }
 
-  Future<List<String>> getFavourites() async {
-    if (_prefs == null) await initialize();
-    return _ensureFavouritesCache().toList();
-  }
-
   Future<Set<String>> getFavouriteIds() async {
     if (_prefs == null) await initialize();
     return Set<String>.from(_ensureFavouritesCache());
@@ -508,15 +503,6 @@ class StorageService {
 
     final seconds = _prefs!.getInt(_archivesTimeKey) ?? 0;
     return Duration(seconds: seconds);
-  }
-
-  Future<Map<String, Duration>> getAllListeningTime() async {
-    return {
-      'liveStream': await getLiveStreamListeningTime(),
-      'archives': await getArchivesListeningTime(),
-      'total':
-          await getLiveStreamListeningTime() + await getArchivesListeningTime(),
-    };
   }
 
   Future<void> resetListeningTime() async {

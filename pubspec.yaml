@@ -46,7 +46,6 @@ dependencies:
   path_provider: ^2.1.6
 
   # UI
-  cupertino_icons: ^1.0.9
   google_fonts: ^8.2.1
   html: ^0.15.7
   bip340: ^0.3.1

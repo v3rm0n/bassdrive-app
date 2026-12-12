@@ -7,9 +7,14 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('multi-day lookup deduplicates overlaps and retains source days', () {
     const name = 'Miles Ahead Radio - Will Miles';
-    final episodes = List.generate(61, (i) => Episode(
-      name: 'Mix $i', show: name, url: 'mix/$i', encodedUrl: 'mix/$i',
-    ));
+    final episodes = List.generate(
+        61,
+        (i) => Episode(
+              name: 'Mix $i',
+              show: name,
+              url: 'mix/$i',
+              encodedUrl: 'mix/$i',
+            ));
     final index = ShowIndex({
       'Friday': ArchiveDay(day: 'Friday', shows: [
         Show(name: name, episodes: episodes.take(47).toList()),
@@ -28,8 +33,11 @@ void main() {
       'name': 'Show',
       'episodes': [
         for (final name in [
-          'Undated', '[2025.02.29] Invalid', '20261301-100000-Invalid',
-          '[2024.02.29] Alpha', '20261211-220110-Zulu',
+          'Undated',
+          '[2025.02.29] Invalid',
+          '20261301-100000-Invalid',
+          '[2024.02.29] Alpha',
+          '20261211-220110-Zulu',
         ])
           {'name': name, 'show': 'Show', 'url': name, 'encodedUrl': name},
       ],

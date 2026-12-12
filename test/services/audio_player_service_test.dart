@@ -45,7 +45,8 @@ void main() {
     service = AudioPlayerService(
       player: backend,
       downloads: downloads,
-      now: () => binding.clock.now(),
+      // Only widget test bodies have a fake clock, unlike setUp and unit tests.
+      now: () => binding.inTest ? binding.clock.now() : DateTime.now(),
       liveReconnectDelays: const [firstRetry, secondRetry],
     );
   }
@@ -259,7 +260,8 @@ void main() {
       (EndOfEpisodeBehavior.nextInShow, false),
       (EndOfEpisodeBehavior.handoffToLive, false),
     ]) {
-      test('sleep timer blocks ${behavior.name} with queue=$hasQueue', () async {
+      test('sleep timer blocks ${behavior.name} with queue=$hasQueue',
+          () async {
         await storage.setEndOfEpisodeBehavior(behavior);
         service.setLiveStreamUrl(liveUrl);
         await service.playEpisode(episode, showEpisodes: [episode, next]);
@@ -755,8 +757,8 @@ void main() {
       final state = storage.syncState!;
       final key = 'progress:${episode.id}';
       final timestamp = state.records[key]!.changedAt + 10000;
-      final remote = (await storage.getProgress(episode.id))!
-          .copyWith(position: synced);
+      final remote =
+          (await storage.getProgress(episode.id))!.copyWith(position: synced);
       final pending = Completer<List<SyncRecord>>();
       final sync = pending.future.then((records) => storage.mergeSync(
             state.device,
@@ -792,11 +794,16 @@ void main() {
         expect((outbound.value as Map)['position'], synced.inMilliseconds);
         await storage.mergeSync(state.device, {
           'relay': [
-            SyncRecord(SyncField.progress, episode.id,
+            SyncRecord(
+                SyncField.progress,
+                episode.id,
                 remote.copyWith(position: original).toJson(),
-                outbound.changedAt + 1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
+                outbound.changedAt + 1,
+                'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
           ],
-        }, {'relay'});
+        }, {
+          'relay'
+        });
         expect(service.position, synced);
         expect(backend.position, synced);
       }

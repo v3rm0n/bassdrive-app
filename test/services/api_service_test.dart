@@ -159,6 +159,7 @@ void main() {
     expect(response.live, 'https://bassdrive.radioca.st/stream');
     expect(response.schedule, isEmpty);
     expect(response.days, ['Monday']);
-    await expectLater(api.fetchSchedule(response.scheduleUrl!), throwsException);
+    await expectLater(
+        api.fetchSchedule(response.scheduleUrl!), throwsException);
   });
 }

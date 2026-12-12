@@ -113,7 +113,8 @@ void main() {
     adapter.release!.complete();
     await Future.wait([transfer, reset]);
     await service.initialize();
-    expect(service.downloadedEpisodes.keys, unorderedEquals(['old', episode.id]));
+    expect(
+        service.downloadedEpisodes.keys, unorderedEquals(['old', episode.id]));
   });
 
   test('delete all reports and keeps files that failed deletion', () async {
@@ -248,8 +249,12 @@ void main() {
     service.addListener(listener);
     addTearDown(() => service.removeListener(listener));
 
+    expect(service.getManualDownloadStatus(episode.id),
+        DownloadStatus.notDownloaded);
     await service.downloadEpisode(episode);
 
+    expect(
+        service.getManualDownloadStatus(episode.id), DownloadStatus.downloaded);
     final promoted = service.downloadedEpisodes[automatic.episodeId]!;
     expect(promoted.type, DownloadType.manual);
     expect(promoted.downloadedAt, automatic.downloadedAt);

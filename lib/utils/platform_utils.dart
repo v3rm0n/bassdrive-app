@@ -29,19 +29,4 @@ class PlatformUtils {
     }
     return isDesktop;
   }
-
-  static bool get isMobile {
-    if (kIsWeb) return false;
-    return platformIsIOS || platformIsAndroid;
-  }
-
-  static bool get isMacOS => !kIsWeb && platformIsMacOS;
-
-  static bool get isWindows => !kIsWeb && platformIsWindows;
-
-  static bool get isLinux => !kIsWeb && platformIsLinux;
-
-  static bool get isIOS => !kIsWeb && platformIsIOS;
-
-  static bool get isAndroid => !kIsWeb && platformIsAndroid;
 }

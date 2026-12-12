@@ -12,9 +12,7 @@ enum SortOption {
   dateNewest,
   dateOldest,
   nameAZ,
-  nameZA,
   showAZ,
-  showZA,
 }
 
 class FavouritesScreen extends StatefulWidget {
@@ -51,7 +49,8 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
   @override
   void initState() {
     super.initState();
-    widget.storageService.favouritesListenable.addListener(_onFavouritesChanged);
+    widget.storageService.favouritesListenable
+        .addListener(_onFavouritesChanged);
     _loadFavourites(showSpinner: true);
   }
 
@@ -130,19 +129,11 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
         episodes.sort(Episode.oldestFirst);
       case SortOption.nameAZ:
         episodes.sort(Episode.byTitle);
-      case SortOption.nameZA:
-        episodes.sort((a, b) => Episode.byTitle(b, a));
       case SortOption.showAZ:
         episodes.sort((a, b) {
           final showCompare = a.show.compareTo(b.show);
           if (showCompare != 0) return showCompare;
           return Episode.byTitle(a, b);
-        });
-      case SortOption.showZA:
-        episodes.sort((a, b) {
-          final showCompare = b.show.compareTo(a.show);
-          if (showCompare != 0) return showCompare;
-          return Episode.byTitle(b, a);
         });
     }
 
@@ -184,12 +175,8 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
         return 'Oldest';
       case SortOption.nameAZ:
         return 'Title A-Z';
-      case SortOption.nameZA:
-        return 'Title Z-A';
       case SortOption.showAZ:
         return 'Show A-Z';
-      case SortOption.showZA:
-        return 'Show Z-A';
     }
   }
 
@@ -268,12 +255,7 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
                                   style: AppTypography.kicker(size: 10),
                                 ),
                                 const SizedBox(width: AppSpacing.xs),
-                                for (final sort in [
-                                  SortOption.dateNewest,
-                                  SortOption.dateOldest,
-                                  SortOption.nameAZ,
-                                  SortOption.showAZ,
-                                ])
+                                for (final sort in SortOption.values)
                                   Padding(
                                     padding: const EdgeInsets.only(right: 6),
                                     child: _FilterPill(
@@ -309,8 +291,7 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
                                       padding: const EdgeInsets.only(right: 6),
                                       child: _FilterPill(
                                         label: show,
-                                        isSelected:
-                                            _selectedShowFilter == show,
+                                        isSelected: _selectedShowFilter == show,
                                         onTap: () => _onShowFilterChanged(show),
                                       ),
                                     ),
@@ -453,9 +434,8 @@ class _FilterPill extends StatelessWidget {
           child: Text(
             label,
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: isSelected
-                      ? AppColors.onSignal
-                      : AppColors.textSecondary,
+                  color:
+                      isSelected ? AppColors.onSignal : AppColors.textSecondary,
                   fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                 ),
           ),

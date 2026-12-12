@@ -215,7 +215,9 @@ void main() {
         SyncRecord(SyncField.completed, mix.id, true, timestamp,
             'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
       ],
-    }, {'relay'});
+    }, {
+      'relay'
+    });
     await tester.pumpAndSettle();
     expect(find.text('CONTINUE LISTENING'), findsNothing);
     expect(find.text('Followed, Played'), findsOneWidget);
@@ -224,7 +226,9 @@ void main() {
         SyncRecord(SyncField.progressReset, '', true, timestamp + 1,
             'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
       ],
-    }, {'relay'});
+    }, {
+      'relay'
+    });
     await tester.pumpAndSettle();
     expect(find.text('Followed, Played'), findsNothing);
     expect(find.text('CONTINUE LISTENING'), findsNothing);
@@ -759,13 +763,14 @@ void main() {
     await tester.tap(find.text('Archive'));
     await tester.pumpAndSettle();
     api.schedule = Completer<List<ScheduledShow>>();
-    await tester.widget<RefreshIndicator>(find.byType(RefreshIndicator))
+    await tester
+        .widget<RefreshIndicator>(find.byType(RefreshIndicator))
         .onRefresh();
     expect(api.scheduleCalls, 2);
     final start = DateTime.now().add(const Duration(hours: 1));
     api.schedule.complete([
-      ScheduledShow(name: 'New', start: start,
-          end: start.add(const Duration(hours: 1))),
+      ScheduledShow(
+          name: 'New', start: start, end: start.add(const Duration(hours: 1))),
     ]);
     await tester.pumpAndSettle();
     pending.complete([]);
@@ -783,7 +788,9 @@ void main() {
       live: 'https://example.com/live',
       archive: const {},
       schedule: [
-        ScheduledShow(name: 'Saved', start: start,
+        ScheduledShow(
+            name: 'Saved',
+            start: start,
             end: start.add(const Duration(hours: 1))),
       ],
     ));
@@ -805,7 +812,9 @@ void main() {
       live: 'https://example.com/live',
       archive: const {},
       schedule: [
-        ScheduledShow(name: 'Saved', start: start,
+        ScheduledShow(
+            name: 'Saved',
+            start: start,
             end: start.add(const Duration(hours: 1))),
       ],
     ));
@@ -820,8 +829,8 @@ void main() {
     await tester.tap(find.text('Archive'));
     await tester.pump();
     await tester.pump();
-    api.days['Friday']!.single.complete(
-        _archiveResponse({'Friday': 'Loaded'}).archive['Friday']!);
+    api.days['Friday']!.single
+        .complete(_archiveResponse({'Friday': 'Loaded'}).archive['Friday']!);
     await tester.pumpAndSettle();
     api.schedule.completeError(Exception('offline'));
     await tester.pumpAndSettle();
@@ -846,7 +855,9 @@ void main() {
       },
       schedule: [
         for (final title in ['Miles Ahead Radio', 'Unmatched'])
-          ScheduledShow(name: title, start: start,
+          ScheduledShow(
+              name: title,
+              start: start,
               end: start.add(const Duration(hours: 1))),
       ],
     ));
@@ -857,15 +868,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('FOLLOWING'), findsNothing);
     api.days['Sunday']!.single.completeError(Exception('offline'));
-    api.days['Friday']!.single.complete(
-        _archiveResponse({'Friday': name}).archive['Friday']!);
+    api.days['Friday']!.single
+        .complete(_archiveResponse({'Friday': name}).archive['Friday']!);
     await tester.pumpAndSettle();
     expect(find.text('FOLLOWING'), findsOneWidget);
     expect(find.byTooltip('Open show archive'), findsOneWidget);
     await tester.tap(find.byTooltip('Open show archive'));
     await tester.pumpAndSettle();
-    api.days['Saturday']!.single.complete(
-        _archiveResponse({'Saturday': name}).archive['Saturday']!);
+    api.days['Saturday']!.single
+        .complete(_archiveResponse({'Saturday': name}).archive['Saturday']!);
     await tester.pumpAndSettle();
     final detail =
         tester.widget<ShowDetailScreen>(find.byType(ShowDetailScreen));
@@ -887,8 +898,8 @@ void main() {
         ]),
       ]),
     });
-    await tester.pumpWidget(_archiveTestApp(
-        _RefreshApiService(archive, archive), player: player));
+    await tester.pumpWidget(
+        _archiveTestApp(_RefreshApiService(archive, archive), player: player));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Archive'));
     await tester.pumpAndSettle();

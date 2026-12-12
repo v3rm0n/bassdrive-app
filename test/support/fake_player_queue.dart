@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 mixin FakePlayerQueue on ChangeNotifier implements AudioPlayerService {
   @override
   ShowIndex? showIndex;
+  @override
+  bool get isEpisodeRestored => false;
   final _queue = <Episode>[];
   String? registeredLiveStreamUrl;
   @override

@@ -123,7 +123,8 @@ class DownloadService extends ChangeNotifier {
   factory DownloadService.withClient(
     Dio dio, {
     Future<void> Function(String) deleteFile = LocalFileStore.deleteFile,
-  }) => DownloadService._internal(dio, deleteFile);
+  }) =>
+      DownloadService._internal(dio, deleteFile);
 
   static bool get isSupported => LocalFileStore.isSupported;
 
@@ -191,10 +192,6 @@ class DownloadService extends ChangeNotifier {
   Future<void> _saveDownloadedEpisodes() async {
     final jsonList = _downloadedEpisodes.values.map((e) => e.toJson()).toList();
     await _prefs?.setString(indexKey, jsonEncode(jsonList));
-  }
-
-  bool isDownloaded(String episodeId) {
-    return _downloadedEpisodes.containsKey(episodeId);
   }
 
   Future<String?> getLocalPath(String episodeId) async {
@@ -276,7 +273,7 @@ class DownloadService extends ChangeNotifier {
         _downloadProgress[episodeId] = DownloadProgress(
           episodeId: episodeId,
           status: DownloadStatus.error,
-          error: 'Storage limit reached. Please delete some episodes.',
+          error: storageLimitMessage,
           type: type,
         );
         notifyListeners();
@@ -422,6 +419,15 @@ class DownloadService extends ChangeNotifier {
     _downloadProgress.remove(episode.episodeId);
     return true;
   }
+
+  static const storageLimitMessage =
+      'Storage limit reached. Please delete some episodes.';
+
+  // An evictable file can be promoted to a manual download without fetching it.
+  DownloadStatus getManualDownloadStatus(String episodeId) =>
+      _downloadedEpisodes[episodeId]?.type == DownloadType.auto
+          ? DownloadStatus.notDownloaded
+          : getDownloadStatus(episodeId);
 
   DownloadStatus getDownloadStatus(String episodeId) {
     if (_downloadedEpisodes.containsKey(episodeId)) {

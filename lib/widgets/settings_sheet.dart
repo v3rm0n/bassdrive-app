@@ -112,8 +112,7 @@ Future<void> showSettingsSheet(
               onTap: () => _confirmReset(
                 context,
                 title: 'Clear all app state?',
-                message:
-                    'Clear saved settings, favourites, followed shows, '
+                message: 'Clear saved settings, favourites, followed shows, '
                     'and listening history on this device? '
                     'Downloaded audio and the download list stay on this device.'
                     '${storageService.syncState == null ? '' : ' This also disconnects sync.'}',

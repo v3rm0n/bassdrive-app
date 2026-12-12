@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../models/broadcast_schedule.dart';
 import '../models/scheduled_show.dart';
 import '../models/show.dart';
 import '../models/show_index.dart';
@@ -9,36 +10,7 @@ import '../services/storage_service.dart';
 import '../ui/theme/app_theme_tokens.dart';
 import '../utils/copy_link.dart';
 
-/// Resolves a [ScheduledShow] to its matching archive [Show], if one exists.
-Show? matchArchiveShow(ScheduledShow scheduled, Iterable<Show> archiveShows) {
-  final target = _normalizeShowName(scheduled.name);
-  if (target.isEmpty) return null;
-
-  for (final show in archiveShows) {
-    final full = _normalizeShowName(show.name);
-    if (full == target) return show;
-
-    final base = _normalizeShowName(_stripHostSuffix(show.name));
-    if (base == target) return show;
-  }
-  return null;
-}
-
-String _stripHostSuffix(String name) {
-  final match = RegExp(r'\s+(?:-|with)\s+', caseSensitive: false)
-      .firstMatch(name);
-  return match == null ? name : name.substring(0, match.start);
-}
-
-String _normalizeShowName(String name) {
-  final collapsed = name
-      .toLowerCase()
-      .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
-      .trim();
-  return collapsed.replaceFirst(RegExp(r'^the\s+'), '');
-}
-
-enum _SlotPhase { aired, onAir, upNext, upcoming }
+export '../models/broadcast_schedule.dart' show matchArchiveShow;
 
 /// Compact, interactive broadcast readout on the Radio deck showing what is
 /// up next (or currently on air if it is the last scheduled slot) and opening
@@ -79,16 +51,7 @@ class _UpcomingBroadcastState extends State<UpcomingBroadcast> {
 
   void _scheduleNextTick(DateTime now, DateTime boundary) {
     _timer?.cancel();
-    final untilBoundary = boundary.difference(now);
-    if (untilBoundary <= Duration.zero) return;
-
-    // Refresh countdown labels each minute when within 24 hours; otherwise wait
-    // until the slot boundary.
-    final delay = untilBoundary <= const Duration(hours: 24)
-        ? Duration(seconds: 60 - now.second)
-        : untilBoundary;
-    final clamped = delay < untilBoundary ? delay : untilBoundary;
-    _timer = Timer(clamped, () {
+    _timer = Timer(nextBroadcastTick(now, boundary), () {
       if (mounted) setState(() {});
     });
   }
@@ -96,24 +59,13 @@ class _UpcomingBroadcastState extends State<UpcomingBroadcast> {
   @override
   Widget build(BuildContext context) {
     final now = widget.clock();
-    final upcoming =
-        widget.schedule.where((show) => show.start.isAfter(now)).toList();
-    final current = widget.schedule
-        .where((show) => !now.isBefore(show.start) && now.isBefore(show.end))
-        .toList();
+    final schedule = BroadcastSchedule(widget.schedule, now);
+    if (schedule.readout.isEmpty) return const SizedBox.shrink();
 
-    if (upcoming.isEmpty && current.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    final isFallbackOnAir = upcoming.isEmpty;
-    final primary = isFallbackOnAir ? current.first : upcoming.first;
-    final sharedSlotCount = isFallbackOnAir
-        ? current.length
-        : upcoming.where((s) => s.start == primary.start).length;
-
-    final boundary = isFallbackOnAir ? primary.end : primary.start;
-    _scheduleNextTick(now, boundary);
+    final isFallbackOnAir = schedule.onAirFallback;
+    final primary = schedule.readout.first;
+    final sharedSlotCount = schedule.readout.length;
+    _scheduleNextTick(now, schedule.boundary);
 
     final accentColor = isFallbackOnAir ? AppColors.onAir : AppColors.signal;
     final badgeFill =
@@ -308,8 +260,6 @@ class _BroadcastScheduleSheet extends StatefulWidget {
 }
 
 class _BroadcastScheduleSheetState extends State<_BroadcastScheduleSheet> {
-  late final Map<DateTime, List<ScheduledShow>> _byDay;
-  late final List<DateTime> _days;
   late DateTime? _selectedDay;
   Timer? _tickTimer;
 
@@ -317,20 +267,10 @@ class _BroadcastScheduleSheetState extends State<_BroadcastScheduleSheet> {
   void initState() {
     super.initState();
     final now = widget.clock();
-    final today = DateUtils.dateOnly(now);
+    final schedule = BroadcastSchedule(widget.schedule, now);
+    _selectedDay = schedule.initialDay;
 
-    final byDay = <DateTime, List<ScheduledShow>>{};
-    for (final show in widget.schedule) {
-      if (!show.end.isAfter(today)) continue;
-      final day = DateUtils.dateOnly(show.start.toLocal());
-      byDay.putIfAbsent(day, () => []).add(show);
-    }
-
-    _byDay = byDay;
-    _days = byDay.keys.toList()..sort();
-    _selectedDay = _pickInitialDay(now);
-
-    if (_days.isNotEmpty) {
+    if (schedule.days.isNotEmpty) {
       _tickTimer = Timer.periodic(
         const Duration(seconds: 30),
         (_) {
@@ -346,51 +286,6 @@ class _BroadcastScheduleSheetState extends State<_BroadcastScheduleSheet> {
     super.dispose();
   }
 
-  DateTime? _pickInitialDay(DateTime now) {
-    if (_days.isEmpty) return null;
-    final liveDay = _findLiveDay(now);
-    if (liveDay != null) return liveDay;
-
-    for (final day in _days) {
-      if (_byDay[day]!.any((show) => show.start.isAfter(now))) {
-        return day;
-      }
-    }
-    return _days.first;
-  }
-
-  DateTime? _findLiveDay(DateTime now) {
-    for (final day in _days) {
-      if (_byDay[day]!.any((s) => _isOnAir(s, now))) {
-        return day;
-      }
-    }
-    return null;
-  }
-
-  DateTime? _findNextStart(DateTime now) {
-    for (final day in _days) {
-      for (final show in _byDay[day]!) {
-        if (show.start.isAfter(now)) return show.start;
-      }
-    }
-    return null;
-  }
-
-  bool _isOnAir(ScheduledShow show, DateTime now) =>
-      !now.isBefore(show.start) && now.isBefore(show.end);
-
-  _SlotPhase _phaseFor(
-    ScheduledShow show,
-    DateTime now,
-    DateTime? nextStart,
-  ) {
-    if (_isOnAir(show, now)) return _SlotPhase.onAir;
-    if (!show.end.isAfter(now)) return _SlotPhase.aired;
-    if (nextStart != null && show.start == nextStart) return _SlotPhase.upNext;
-    return _SlotPhase.upcoming;
-  }
-
   @override
   Widget build(BuildContext context) {
     final now = widget.clock();
@@ -399,11 +294,12 @@ class _BroadcastScheduleSheetState extends State<_BroadcastScheduleSheet> {
     final showTz = tzName.isNotEmpty && tzName.length <= 6;
     final headerKicker = showTz ? 'LOCAL TIME ($tzName)' : 'LOCAL TIME';
 
-    final selectedDay = _selectedDay;
-    final dayShows =
-        selectedDay == null ? const <ScheduledShow>[] : _byDay[selectedDay]!;
-    final liveDay = _findLiveDay(now);
-    final nextStart = _findNextStart(now);
+    final schedule = BroadcastSchedule(widget.schedule, now);
+    final selectedDay = schedule.byDay.containsKey(_selectedDay)
+        ? _selectedDay
+        : schedule.initialDay;
+    final dayShows = schedule.byDay[selectedDay] ?? const <ScheduledShow>[];
+    final liveDay = schedule.liveDay;
     final showJumpToLive =
         liveDay != null && selectedDay != null && liveDay != selectedDay;
 
@@ -453,9 +349,9 @@ class _BroadcastScheduleSheetState extends State<_BroadcastScheduleSheet> {
               ],
             ),
           ),
-          if (_days.length > 1)
+          if (schedule.days.length > 1)
             _DaySelectorStrip(
-              days: _days,
+              days: schedule.days,
               selectedDay: selectedDay!,
               now: now,
               liveDay: liveDay,
@@ -472,7 +368,7 @@ class _BroadcastScheduleSheetState extends State<_BroadcastScheduleSheet> {
                   : () => setState(() => _selectedDay = liveDay),
             ),
           Expanded(
-            child: _days.isEmpty
+            child: schedule.days.isEmpty
                 ? const _EmptyScheduleView()
                 : ListView.builder(
                     padding: EdgeInsets.fromLTRB(
@@ -484,7 +380,7 @@ class _BroadcastScheduleSheetState extends State<_BroadcastScheduleSheet> {
                     itemCount: dayShows.length,
                     itemBuilder: (context, index) {
                       final show = dayShows[index];
-                      final phase = _phaseFor(show, now, nextStart);
+                      final phase = schedule.phaseFor(show);
                       final matchedShow =
                           matchArchiveShow(show, widget.archiveShows);
                       final isFollowed = matchedShow != null &&
@@ -503,7 +399,7 @@ class _BroadcastScheduleSheetState extends State<_BroadcastScheduleSheet> {
                                     widget.onOpenShow!(matchedShow);
                                   }
                                 : null,
-                        onTuneLive: phase == _SlotPhase.onAir &&
+                        onTuneLive: phase == SlotPhase.onAir &&
                                 widget.onTuneLive != null
                             ? () {
                                 Navigator.pop(context);
@@ -537,8 +433,8 @@ class _DaySelectorStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final today = DateUtils.dateOnly(now);
-    final yesterday = today.subtract(const Duration(days: 1));
+    final today = localDay(now);
+    final yesterday = localDay(now, offset: -1);
     final firstMonth = days.first.month;
 
     return Padding(
@@ -567,9 +463,8 @@ class _DaySelectorStrip extends StatelessWidget {
               selected: isSelected,
               label: MaterialLocalizations.of(context).formatFullDate(day),
               child: Material(
-                color: isSelected
-                    ? AppColors.signalSurface
-                    : AppColors.background,
+                color:
+                    isSelected ? AppColors.signalSurface : AppColors.background,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(AppRadii.sm),
                   side: BorderSide(
@@ -666,11 +561,10 @@ class _DaySectionBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final today = DateUtils.dateOnly(now);
-    final tomorrow = today.add(const Duration(days: 1));
-    final prefix = day == today
-        ? 'TODAY · '
-        : (day == tomorrow ? 'TOMORROW · ' : '');
+    final today = localDay(now);
+    final tomorrow = localDay(now, offset: 1);
+    final prefix =
+        day == today ? 'TODAY · ' : (day == tomorrow ? 'TOMORROW · ' : '');
     final formattedDate =
         MaterialLocalizations.of(context).formatFullDate(day).toUpperCase();
 
@@ -763,7 +657,7 @@ class _ScheduledShowRow extends StatelessWidget {
   });
 
   final ScheduledShow show;
-  final _SlotPhase phase;
+  final SlotPhase phase;
   final DateTime now;
   final bool isFollowed;
   final Show? matchedArchiveShow;
@@ -775,30 +669,31 @@ class _ScheduledShowRow extends StatelessWidget {
     final theme = Theme.of(context);
     final startLocal = show.start.toLocal();
     final endLocal = show.end.toLocal();
-    final crossesMidnight = !DateUtils.isSameDay(startLocal, endLocal);
+    final crossesMidnight = localDay(startLocal) != localDay(endLocal);
     final duration = show.end.difference(show.start);
     final durationLabel = _formatDurationShort(duration);
 
-    final isOnAir = phase == _SlotPhase.onAir;
-    final isUpNext = phase == _SlotPhase.upNext;
-    final isAired = phase == _SlotPhase.aired;
+    final isOnAir = phase == SlotPhase.onAir;
+    final isUpNext = phase == SlotPhase.upNext;
+    final isAired = phase == SlotPhase.aired;
     final isFeatured = isOnAir || isUpNext;
 
     final accentColor = switch (phase) {
-      _SlotPhase.onAir => AppColors.onAir,
-      _SlotPhase.upNext => AppColors.signal,
-      _SlotPhase.upcoming => AppColors.outlineStrong,
-      _SlotPhase.aired => AppColors.outline,
+      SlotPhase.onAir => AppColors.onAir,
+      SlotPhase.upNext => AppColors.signal,
+      SlotPhase.upcoming => AppColors.outlineStrong,
+      SlotPhase.aired => AppColors.outline,
     };
 
     final startTimeColor = switch (phase) {
-      _SlotPhase.onAir => AppColors.onAir,
-      _SlotPhase.upNext => AppColors.signal,
-      _SlotPhase.upcoming => AppColors.textPrimary,
-      _SlotPhase.aired => AppColors.textMuted,
+      SlotPhase.onAir => AppColors.onAir,
+      SlotPhase.upNext => AppColors.signal,
+      SlotPhase.upcoming => AppColors.textPrimary,
+      SlotPhase.aired => AppColors.textMuted,
     };
 
-    final titleColor = isAired ? AppColors.textSecondary : AppColors.textPrimary;
+    final titleColor =
+        isAired ? AppColors.textSecondary : AppColors.textPrimary;
 
     final progress = isOnAir && duration > Duration.zero
         ? (now.difference(show.start).inMilliseconds / duration.inMilliseconds)
@@ -1229,18 +1124,18 @@ String _formatUpcomingMeta(
 ) {
   final time = _formatTime(context, startLocal);
   final delta = startLocal.difference(now);
-  if (DateUtils.isSameDay(now, startLocal)) {
+  if (localDay(now) == localDay(startLocal)) {
     return '$time · in ${_formatRelativeDuration(delta)}';
   }
-  final tomorrow = DateUtils.dateOnly(now).add(const Duration(days: 1));
-  if (DateUtils.dateOnly(startLocal) == tomorrow) {
+  final tomorrow = localDay(now, offset: 1);
+  if (localDay(startLocal) == tomorrow) {
     return 'Tomorrow · $time';
   }
   return '${_shortWeekday(startLocal.weekday)} · $time';
 }
 
 String _formatRelativeDuration(Duration duration) {
-  final totalMinutes = (duration.inSeconds / 60).ceil().clamp(1, 999999);
+  final totalMinutes = countdownMinutes(duration);
   final hours = totalMinutes ~/ 60;
   final minutes = totalMinutes % 60;
   if (hours == 0) return '${minutes}m';

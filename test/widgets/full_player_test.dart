@@ -304,7 +304,8 @@ void main() {
 
     expect(find.text('When episode ends'), findsOneWidget);
     final dropdown = find.byType(DropdownButton<EndOfEpisodeBehavior>);
-    expect(find.descendant(of: dropdown, matching: find.text('Stop')), findsOne);
+    expect(
+        find.descendant(of: dropdown, matching: find.text('Stop')), findsOne);
     await tester.tap(dropdown);
     await tester.pumpAndSettle();
     expect(find.text('Next in show'), findsOneWidget);
@@ -753,6 +754,20 @@ void main() {
     expect(downloads.requests, [(_archiveEpisode, DownloadType.manual)]);
   });
 
+  testWidgets('manual downloads explain a full cache and allow retry',
+      (tester) async {
+    final player = _FakeAudioPlayerService(
+      currentEpisode: _archiveEpisode,
+      state: PlayerState.paused,
+    );
+    final downloads = _FakeDownloadService()..atLimit = true;
+    await _pumpDownloadPlayer(tester, player, downloads);
+    await tester.tap(find.byTooltip('Download episode'));
+    await tester.pumpAndSettle();
+    expect(find.text(DownloadService.storageLimitMessage), findsOneWidget);
+    expect(find.byTooltip('Download failed. Retry'), findsOneWidget);
+  });
+
   testWidgets('FullPlayer rebuilds only for visible download changes', (
     tester,
   ) async {
@@ -778,6 +793,61 @@ void main() {
     downloads.update(_archiveEpisode.id, DownloadStatus.downloading, 0.34);
     await tester.pump();
     expect(find.byTooltip('Downloading 34%'), findsOneWidget);
+  });
+
+  testWidgets('row and player follow the same download across track changes',
+      (tester) async {
+    final player = _FakeAudioPlayerService(
+      currentEpisode: _archiveEpisode,
+      state: PlayerState.paused,
+    );
+    final downloads = _FakeDownloadService();
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.darkTheme,
+      home: Scaffold(
+        body: Column(children: [
+          EpisodeListItem(
+            episode: _archiveEpisode,
+            playerService: player,
+            storageService: StorageService(),
+            downloadService: downloads,
+          ),
+          Expanded(
+            child: FullPlayer(
+              playerService: player,
+              storageService: StorageService(),
+              downloadService: downloads,
+              liveStreamUrl: 'https://example.com/live',
+            ),
+          ),
+        ]),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    downloads.update(_archiveEpisode.id, DownloadStatus.downloading, 0.41);
+    await tester.pump();
+    expect(find.byTooltip('Downloading 41%'), findsNWidgets(2));
+    final indicators = find.byType(CircularProgressIndicator);
+    final first = tester.widgetList(indicators).first;
+    downloads.update('unrelated', DownloadStatus.downloading, 0.8);
+    downloads.update(_archiveEpisode.id, DownloadStatus.downloading, 0.419);
+    await tester.pump();
+    expect(tester.widgetList(indicators).first, same(first));
+
+    await player.playLiveStream('https://example.com/live');
+    await player.pause();
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Downloading 41%'), findsOneWidget);
+    downloads.update(_archiveEpisode.id, DownloadStatus.error);
+    await tester.pump();
+    await tester.tap(find.byTooltip('Download failed. Retry'));
+    expect(downloads.requests.single, (_archiveEpisode, DownloadType.manual));
+    downloads.update(_archiveEpisode.id, DownloadStatus.downloaded, 1);
+    await tester.pump();
+    expect(find.byTooltip('Downloaded'), findsOneWidget);
+    downloads.update(_archiveEpisode.id, DownloadStatus.notDownloaded);
+    await tester.pump();
+    expect(find.byTooltip('Download episode'), findsOneWidget);
   });
 
   testWidgets('FullPlayer switches listeners when its download service changes',
@@ -834,6 +904,14 @@ Future<void> _pumpDownloadPlayer(
 class _FakeDownloadService extends ChangeNotifier implements DownloadService {
   final _downloads = <String, DownloadProgress>{};
   final requests = <(Episode, DownloadType)>[];
+  bool atLimit = false;
+
+  @override
+  Map<String, DownloadProgress> get downloadProgress => _downloads;
+
+  @override
+  DownloadStatus getManualDownloadStatus(String episodeId) =>
+      getDownloadStatus(episodeId);
 
   bool get isListenedTo => hasListeners;
 
@@ -860,6 +938,14 @@ class _FakeDownloadService extends ChangeNotifier implements DownloadService {
     DownloadType type = DownloadType.manual,
   }) async {
     requests.add((episode, type));
+    if (atLimit) {
+      _downloads[episode.id] = DownloadProgress(
+        episodeId: episode.id,
+        status: DownloadStatus.error,
+        error: DownloadService.storageLimitMessage,
+      );
+      notifyListeners();
+    }
   }
 
   @override
