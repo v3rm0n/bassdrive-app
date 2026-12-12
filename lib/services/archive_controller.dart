@@ -59,16 +59,17 @@ class ArchiveController extends ChangeNotifier {
     _refreshing = true;
     _refreshFailed = false;
     notifyListeners();
-    await _fetch(request, force: true);
+    await _fetch(request, persist: false);
     if (_disposed || request != _request || refreshFailed) return;
     if (loadAllDays) {
-      await ensureAllDaysLoaded();
+      await _loadDays(data!.archiveDayUrls.keys, reload: true);
     } else if (activeDay != null) {
-      await ensureDayLoaded(activeDay);
+      await _loadDay(activeDay, reload: true);
     }
+    await _persistIfIdle();
   }
 
-  Future<void> _fetch(int request, {bool force = false}) async {
+  Future<void> _fetch(int request, {bool persist = true}) async {
     final ApiResponse fetched;
     try {
       fetched = await api.fetchArchive();
@@ -83,8 +84,7 @@ class ArchiveController extends ChangeNotifier {
 
     // Read the latest snapshot because days can finish during a refresh.
     final previous = data;
-    final unchanged = !force &&
-        previous != null &&
+    final unchanged = previous != null &&
         fetched.archive.isEmpty &&
         fetched.updated != null &&
         fetched.updated == previous.updated &&
@@ -105,17 +105,22 @@ class ArchiveController extends ChangeNotifier {
     for (final day in interrupted) {
       unawaited(ensureDayLoaded(day));
     }
-    await _persistIfIdle();
+    if (persist) await _persistIfIdle();
   }
 
-  Future<void> ensureDayLoaded(String day) {
+  Future<void> ensureDayLoaded(String day) => _loadDay(day, reload: false);
+
+  Future<void> _loadDay(String day, {required bool reload}) {
     final current = data;
     final url = current?.archiveDayUrls[day];
-    if (_disposed || current == null || current.isDayLoaded(day) || url == null) {
+    if (_disposed || current == null || url == null) {
       return Future.value();
     }
     final existing = _pending[day];
     if (existing != null) return existing;
+    if (!reload && current.isDayLoaded(day) && !_failed.contains(day)) {
+      return Future.value();
+    }
 
     final generation = _generation;
     final result = Future.microtask(() => _fetchDay(day, url, generation));
@@ -144,8 +149,13 @@ class ArchiveController extends ChangeNotifier {
     await _persistIfIdle();
   }
 
-  Future<void> ensureAllDaysLoaded() async {
-    await Future.wait((data?.unloadedDays ?? const <String>[]).map(ensureDayLoaded));
+  Future<void> ensureAllDaysLoaded() =>
+      _loadDays(data?.archiveDayUrls.keys ?? const <String>[], reload: false);
+
+  Future<void> _loadDays(Iterable<String> days, {required bool reload}) async {
+    await Future.wait([
+      for (final day in days) _loadDay(day, reload: reload),
+    ]);
   }
 
   // One write for concurrent day requests. Serialize snapshots so a slower

@@ -111,6 +111,34 @@ void main() {
     expect(cache.saved!.response.hasAllArchiveDays, isTrue);
   });
 
+  test('a failed manual refresh keeps good days and retries only failures',
+      () async {
+    cache.saved = CachedArchive(
+      response: manifest(stale).withArchiveDays({
+        'Monday': day('Monday'),
+        'Friday': day('Friday'),
+      }),
+      fetchedAt: now,
+    );
+    final controller = create();
+    await controller.load();
+    final refresh = controller.refresh(loadAllDays: true);
+    api.manifests.single.complete(manifest(stale));
+    await Future<void>.delayed(Duration.zero);
+    api.days['Monday']!.single.complete(day('Monday'));
+    api.days['Friday']!.single.completeError(StateError('offline'));
+    await refresh;
+    expect(controller.failedDays, {'Friday'});
+    expect(cache.saved!.response.hasAllArchiveDays, isTrue);
+    expect(cache.writes, 1);
+    final retry = controller.ensureAllDaysLoaded();
+    await Future<void>.delayed(Duration.zero);
+    api.days['Friday']!.last.complete(day('Friday'));
+    await retry;
+    expect(controller.failedDays, isEmpty);
+    expect(api.days['Monday'], hasLength(1));
+  });
+
   test('offline startup keeps stale data and its original timestamp', () async {
     cache.saved = CachedArchive(response: manifest(stale), fetchedAt: stale);
     final controller = create();
