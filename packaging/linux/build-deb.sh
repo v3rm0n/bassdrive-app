@@ -38,7 +38,7 @@ Section: sound
 Priority: optional
 Architecture: amd64
 Installed-Size: ${INSTALLED_SIZE}
-Depends: libgtk-3-0, libmpv2 | libmpv1
+Depends: libsecret-1-0, libgtk-3-0, libmpv2 | libmpv1
 Maintainer: Maido <https://github.com/v3rm0n/bassdrive-app>
 Homepage: https://github.com/v3rm0n/bassdrive-app
 Description: Bassdrive 24/7 Drum & Bass Internet Radio Player

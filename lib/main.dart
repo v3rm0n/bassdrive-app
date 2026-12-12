@@ -17,6 +17,7 @@ import 'services/api_service.dart';
 import 'services/archive_controller.dart';
 import 'services/audio_player_service.dart';
 import 'services/download_service.dart';
+import 'services/car_library.dart';
 import 'services/storage_service.dart';
 import 'services/sync/app_sync_service.dart';
 import 'ui/theme/app_theme_tokens.dart';
@@ -60,6 +61,22 @@ void main() async {
   }
 
   final playerService = AudioPlayerService();
+  final archive =
+      ArchiveController(api: ApiService(), storage: StorageService());
+  final startup = archive.load();
+  playerService.carLibrary.prepare = (allDays) async {
+    if (archive.data == null) await startup;
+    if (archive.data == null) await archive.load();
+    if (allDays) await archive.ensureAllDaysLoaded();
+    final data = archive.data;
+    if (data != null) {
+      playerService.setLiveStreamUrl(data.live);
+      playerService.showIndex = ShowIndex(data.archive);
+    }
+  };
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+    connectCarPlay(playerService.mediaHandler);
+  }
   await AudioService.init(
     builder: () => playerService.mediaHandler,
     config: const AudioServiceConfig(
@@ -69,11 +86,12 @@ void main() async {
     ),
   );
   AppSyncService.instance.start();
-  runApp(BassdriveApp(playerService: playerService));
+  runApp(BassdriveApp(playerService: playerService, archive: archive));
 }
 
 class BassdriveApp extends StatelessWidget {
-  const BassdriveApp({super.key, this.playerService});
+  const BassdriveApp({super.key, this.playerService, this.archive});
+  final ArchiveController? archive;
 
   final AudioPlayerService? playerService;
 
@@ -88,7 +106,7 @@ class BassdriveApp extends StatelessWidget {
       builder: (context, child) => WebSafeAreaMediaQuery(
         child: child ?? const SizedBox.shrink(),
       ),
-      home: HomeScreen(playerService: playerService),
+      home: HomeScreen(playerService: playerService, archive: archive),
     );
   }
 }
@@ -96,12 +114,14 @@ class BassdriveApp extends StatelessWidget {
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
+    this.archive,
     this.apiService,
     this.playerService,
     this.storageService,
     this.now,
   });
 
+  final ArchiveController? archive;
   final ApiService? apiService;
   final AudioPlayerService? playerService;
   final StorageService? storageService;
@@ -137,15 +157,17 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    _apiService = widget.apiService ?? ApiService();
+    _apiService = widget.apiService ?? widget.archive?.api ?? ApiService();
     _playerService = widget.playerService ?? AudioPlayerService();
     _storageService = widget.storageService ?? StorageService();
     _ownsPlayerService = widget.playerService == null;
-    _archive = ArchiveController(
-      api: _apiService,
-      storage: _storageService,
-      now: widget.now ?? DateTime.now,
-    )..addListener(_onArchiveChanged);
+    _archive = (widget.archive ??
+        ArchiveController(
+          api: _apiService,
+          storage: _storageService,
+          now: widget.now ?? DateTime.now,
+        ))
+      ..addListener(_onArchiveChanged);
 
     _lastIsPlaying = _playerService.isPlaying;
     _lastIsLive = _playerService.isLive;
@@ -154,7 +176,11 @@ class _HomeScreenState extends State<HomeScreen> {
     _lastPlayerError = _playerService.error;
     _lastLiveNowPlaying = _playerService.liveNowPlaying;
 
-    unawaited(_archive.load());
+    if (widget.archive == null) {
+      unawaited(_archive.load());
+    } else {
+      _onArchiveChanged();
+    }
     _playerService.addListener(_onPlayerStateChanged);
     FocusManager.instance.addEarlyKeyEventHandler(_handlePlaybackShortcut);
     unawaited(_restoreLastEpisode());
@@ -204,6 +230,13 @@ class _HomeScreenState extends State<HomeScreen> {
       _saveProgress();
     }
 
+    if ((_lastIsPlaying && player.state == PlayerState.paused) ||
+        (_lastPlayerEpisodeId != null &&
+            _lastPlayerEpisodeId != player.currentEpisode?.id)) {
+      unawaited(_storageService
+          .finishProgressWrites()
+          .then((_) => AppSyncService.instance.flushProgress()));
+    }
     final isPlaying = player.isPlaying;
     final isLive = player.isLive;
     final episodeId = player.currentEpisode?.id;
@@ -541,6 +574,7 @@ class _HomeScreenState extends State<HomeScreen> {
           builder: () => data == null
               ? _archiveStatus(context)
               : ArchiveScreen(
+                  now: widget.now ?? DateTime.now,
                   archive: data.archive,
                   showIndex: _showIndex.value,
                   onOpenShow: _openShow,

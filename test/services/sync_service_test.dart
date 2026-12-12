@@ -19,9 +19,12 @@ void main() {
     await storage.initialize();
   });
 
-  test('three words recreate the same signing and encryption keys', () async {
+  test('recovery codes recreate the same signing and encryption keys',
+      () async {
     final words = await generateSyncPhrase();
-    expect(words.split(' '), hasLength(3));
+    expect(words, startsWith('bd2-'));
+    await expectLater(
+        NostrSyncCodec.fromPhrase('${words}0'), throwsFormatException);
     final first = await NostrSyncCodec.fromPhrase(words);
     final second =
         await NostrSyncCodec.fromPhrase('  ${words.toUpperCase()}  ');
@@ -48,6 +51,8 @@ void main() {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));
     final saved = <String, NostrEvent>{};
+    final cursors = <int?>[];
+    var now = DateTime.now().add(const Duration(minutes: 1));
     server.listen((request) async {
       final socket = await WebSocketTransformer.upgrade(request);
       var authenticated = false;
@@ -68,6 +73,7 @@ void main() {
               return;
             }
             final filter = message[2] as Map<String, dynamic>;
+            cursors.add(filter['since'] as int?);
             for (final event in saved.values) {
               if ((filter['authors'] as List).contains(event['pubkey'])) {
                 socket.add(jsonEncode(['EVENT', message[1], event]));
@@ -94,7 +100,7 @@ void main() {
     });
 
     final relay = NostrSyncRelay(Uri.parse('ws://127.0.0.1:${server.port}'));
-    final sync = AppSyncService(storage, relays: [relay]);
+    final sync = AppSyncService(storage, relays: [relay], now: () => now);
     addTearDown(sync.dispose);
     await storage.addToFavourites('episode-a');
     await storage.followShow('show-a');
@@ -111,6 +117,12 @@ void main() {
     await sync.syncNow();
     expect(sync.status, 'Synced');
     expect(saved, hasLength(5));
+    expect(cursors.last, isNull);
+    await sync.syncNow();
+    expect(cursors.last, now.millisecondsSinceEpoch ~/ 1000 - 120);
+    now = now.add(const Duration(hours: 1));
+    await sync.syncNow();
+    expect(cursors.last, isNull);
 
     SharedPreferences.setMockInitialValues({});
     await storage.initialize();
@@ -131,6 +143,103 @@ void main() {
     expect(await storage.getFavouriteIds(), {'episode-b'});
     expect(await storage.getFollowedShowIds(), {'show-a'});
     expect(await storage.getProgress('episode-a'), isNull);
+  });
+
+  test(
+      'legacy upgrade moves secrets out of preferences and republishes pending records',
+      () async {
+    const words = 'abandon ability able';
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+        'nostr_sync_v1',
+        jsonEncode({
+          'device': newSyncDeviceId(),
+          'phrase': words,
+          'records': [],
+          'pending': {},
+        }));
+    await storage.initialize();
+    expect(prefs.getString('nostr_sync_v1'), isNot(contains(words)));
+    await storage.addToFavourites('a');
+    await storage.followShow('show');
+    await storage.markEpisodeCompleted('a');
+    await storage.saveProgress(ListeningProgress(
+        episodeId: 'b',
+        episodeName: 'B',
+        showName: 'Show',
+        position: const Duration(minutes: 3),
+        lastPlayed: DateTime.now()));
+    await storage.initialize();
+    final old = storage.syncState!;
+    final sync = AppSyncService(storage, relays: []);
+    addTearDown(sync.dispose);
+    await sync.upgrade();
+    await storage.initialize();
+    final next = storage.syncState!;
+    expect(next.phrase, startsWith('bd2-'));
+    expect(next.device, isNot(old.device));
+    expect(
+        next.pending.keys,
+        unorderedEquals(
+            ['favourite:a', 'followedShow:show', 'completed:a', 'progress:b']));
+    expect(prefs.getString('nostr_sync_v1'), isNot(contains(next.phrase)));
+    final event = await (await NostrSyncCodec.fromPhrase(next.phrase))
+        .encode(next.records['progress:b']!);
+    expect(
+        await (await NostrSyncCodec.fromPhrase(words)).decode(event), isNull);
+    await sync.disconnect();
+    await storage.initialize();
+    expect(storage.syncState, isNull);
+    expect(
+        (await storage.getProgress('b'))?.position, const Duration(minutes: 3));
+  });
+
+  test(
+      'partial upload, interrupted checkpoint, stale acknowledgement and reset',
+      () async {
+    await storage.linkSync(await generateSyncPhrase(), []);
+    final device = storage.syncState!.device;
+    final prefs = await SharedPreferences.getInstance();
+    final before = prefs.getString('nostr_sync_v1');
+    Future<void> save(int seconds) => storage.saveProgress(ListeningProgress(
+        episodeId: 'a',
+        episodeName: 'a',
+        showName: 'show',
+        position: Duration(seconds: seconds),
+        lastPlayed: DateTime.now()));
+    await save(5);
+    expect(prefs.getString('nostr_sync_v1'), before);
+    await storage.initialize();
+    final first = storage.syncState!.records['progress:a']!;
+    await storage.acknowledgeSync(device, {
+      'one': [first]
+    }, {
+      'one',
+      'two'
+    });
+    await storage.initialize();
+    expect(storage.syncState!.pending[first.key], {'one'});
+    await save(10);
+    await storage.acknowledgeSync(device, {
+      'two': [first]
+    }, {
+      'one',
+      'two'
+    });
+    await storage.initialize();
+    expect(storage.syncState!.pending[first.key], isEmpty);
+    expect((await storage.getProgress('a'))!.position,
+        const Duration(seconds: 10));
+    await storage.clearAllProgress();
+    await storage.mergeSync(device, {
+      'one': [first]
+    }, {
+      'one',
+      'two'
+    });
+    await storage.initialize();
+    expect(storage.syncState!.records, isNot(contains(first.key)));
+    expect(await storage.getProgress('a'), isNull);
   });
 
   test('queued offline edits survive restart and reject stale relay records',

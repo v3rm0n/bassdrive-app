@@ -19,7 +19,7 @@ class NostrSyncRelay {
     NostrSyncRelay(Uri.parse('wss://relay.ditto.pub')),
   ];
 
-  Future<List<NostrEvent>> read(NostrSyncCodec codec) =>
+  Future<List<NostrEvent>> read(NostrSyncCodec codec, {int? sinceSeconds}) =>
       _withSocket((send, messages) async {
         const pageSize = 100;
         var sequence = 0;
@@ -74,7 +74,7 @@ class NostrSyncRelay {
         final all = <NostrEvent>[];
         int? until;
         while (true) {
-          final events = await page(until: until);
+          final events = await page(until: until, since: sinceSeconds);
           if (events.length < pageSize) return all..addAll(events);
 
           final oldest = events
@@ -102,7 +102,7 @@ class NostrSyncRelay {
               all.addAll(bucket);
             }
           }
-          if (oldest <= 0) return all;
+          if (oldest <= (sinceSeconds ?? 0)) return all;
           until = oldest - 1;
         }
       });

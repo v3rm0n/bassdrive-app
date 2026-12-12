@@ -10,10 +10,14 @@
     />
 
     <application
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:label="Bassdrive Radio"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
     >
+        <meta-data android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

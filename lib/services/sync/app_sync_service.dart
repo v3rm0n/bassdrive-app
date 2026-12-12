@@ -8,15 +8,19 @@ import 'nostr_sync_relay.dart';
 import 'sync_record.dart';
 
 class AppSyncService extends ChangeNotifier with WidgetsBindingObserver {
-  AppSyncService(this._storage, {List<NostrSyncRelay>? relays})
+  AppSyncService(this._storage,
+      {List<NostrSyncRelay>? relays, this.now = DateTime.now})
       : _relays = relays ?? NostrSyncRelay.defaults;
 
   static final instance = AppSyncService(StorageService());
 
+  final DateTime Function() now;
   final StorageService _storage;
   final List<NostrSyncRelay> _relays;
   Set<String> get _relayIds => {for (final relay in _relays) relay.id};
 
+  final _reads = <String, ({int last, int full})>{};
+  bool _flushRequested = false;
   Timer? _timer;
   Timer? _scheduled;
   bool _started = false;
@@ -26,7 +30,9 @@ class AppSyncService extends ChangeNotifier with WidgetsBindingObserver {
   String? _codecPhrase;
   String? _status;
 
-  String? get phrase => _storage.syncState?.phrase;
+  bool get locked => _storage.syncState?.phrase.isEmpty ?? false;
+  String? get phrase => locked ? null : _storage.syncState?.phrase;
+  Future<void> unlock() => _run(_storage.unlockSync);
   bool get busy => _running;
   String? get status => _status;
 
@@ -51,6 +57,7 @@ class AppSyncService extends ChangeNotifier with WidgetsBindingObserver {
       _codec = null;
       _codecPhrase = null;
       _decodedEvents.clear();
+      _reads.clear();
       _scheduled?.cancel();
       _scheduled = null;
       notifyListeners();
@@ -70,6 +77,7 @@ class AppSyncService extends ChangeNotifier with WidgetsBindingObserver {
     if (_codecPhrase != phrase || _codec == null) {
       _codecPhrase = phrase;
       _decodedEvents.clear();
+      _reads.clear();
       _codec = NostrSyncCodec.fromPhrase(phrase);
     }
     final pending = _codec!;
@@ -98,7 +106,7 @@ class AppSyncService extends ChangeNotifier with WidgetsBindingObserver {
       if (fetched.isEmpty) throw const SyncUnavailable();
       final records = fetched.values.expand((records) => records).toList();
       if (records.isEmpty) {
-        throw const FormatException('No sync data found for these words.');
+        throw const FormatException('No sync data found for this code.');
       }
       await _storage.linkSync(phrase, records);
       _status = 'Restored from Nostr';
@@ -106,26 +114,54 @@ class AppSyncService extends ChangeNotifier with WidgetsBindingObserver {
     if (_started) _automaticSync();
   }
 
+  Future<void> upgrade() async {
+    await _run(() async {
+      if (phrase == null || phrase!.startsWith('bd2-')) return;
+      await _storage.rotateSyncSecret(await generateSyncPhrase());
+      _status = 'Pair your other devices with the new code';
+    });
+    if (_started) _automaticSync();
+  }
+
+  void flushProgress() {
+    if (!_started || phrase == null) return;
+    if (busy) {
+      _flushRequested = true;
+    } else {
+      _automaticSync();
+    }
+  }
+
   Future<void> disconnect() => _run(_storage.unlinkSync);
 
   Future<void> syncNow() => _run(() async {
         final state = _storage.syncState;
-        if (state == null) return;
+        if (state == null || locked) return;
         try {
           final codec = await _codecFor(state.phrase);
-          final fetched = await _read(codec);
+          final started = now().millisecondsSinceEpoch ~/ 1000;
+          final fetched = await _read(codec, started: started);
           if (fetched.isEmpty) throw const SyncUnavailable();
           await _storage.mergeSync(state.device, fetched, _relayIds);
 
+          for (final id in fetched.keys) {
+            final lastFull = _reads[id]?.full;
+            _reads[id] = (
+              last: started,
+              full: lastFull == null || started - lastFull >= 3600
+                  ? started
+                  : lastFull
+            );
+          }
           final current = _storage.syncState;
           if (current == null || current.device != state.device) return;
-          final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+          final currentSecond = now().millisecondsSinceEpoch ~/ 1000;
           // Make bounded batches and take the oldest first so a growing library
           // does not prevent already queued edits from reaching the relays.
           final pending = current.pending.keys
               .map((key) => current.records[key]!)
               .where((record) =>
-                  record.eventSeconds <= now &&
+                  record.eventSeconds <= currentSecond &&
                   !current.pending[record.key]!.containsAll(fetched.keys))
               .toList()
             ..sort((a, b) => a.changedAt.compareTo(b.changedAt));
@@ -164,8 +200,12 @@ class AppSyncService extends ChangeNotifier with WidgetsBindingObserver {
           _status = updated!.pending.values.any((relays) => relays.isEmpty)
               ? 'Some changes are waiting to upload'
               : 'Synced';
-          if (accepted.isNotEmpty &&
-              updated.pending.values.any((relays) => relays.isEmpty)) {
+          if (_started &&
+              updated.pending.entries.any((entry) =>
+                  entry.value.isEmpty &&
+                  (accepted.isNotEmpty ||
+                      updated.records[entry.key]!.eventSeconds >
+                          currentSecond))) {
             _schedule();
           }
         } on UnsupportedSyncVersion {
@@ -179,11 +219,20 @@ class AppSyncService extends ChangeNotifier with WidgetsBindingObserver {
         }
       });
 
-  Future<Map<String, List<SyncRecord>>> _read(NostrSyncCodec codec) async {
+  Future<Map<String, List<SyncRecord>>> _read(NostrSyncCodec codec,
+      {int? started}) async {
     final fetched = await Future.wait(_relays.map((relay) async {
       final List<NostrEvent> events;
       try {
-        events = await relay.read(codec);
+        // Include the boundary second and late deliveries. Reconcile all
+        // history hourly, on restart, and whenever restoring another device.
+        final cursor = _reads[relay.id];
+        final incremental = cursor != null &&
+            started != null &&
+            started >= cursor.last &&
+            started - cursor.full < 3600;
+        events = await relay.read(codec,
+            sinceSeconds: incremental ? cursor.last - 120 : null);
       } catch (_) {
         return null;
       }
@@ -218,6 +267,10 @@ class AppSyncService extends ChangeNotifier with WidgetsBindingObserver {
     } finally {
       _running = false;
       notifyListeners();
+      if (_flushRequested) {
+        _flushRequested = false;
+        _automaticSync();
+      }
     }
   }
 

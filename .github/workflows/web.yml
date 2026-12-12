@@ -16,7 +16,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  analyze-and-test:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/validate.yml
+
   build-and-deploy:
+    needs: analyze-and-test
     name: Build and Deploy Web PWA
     runs-on: ubuntu-latest
     environment:

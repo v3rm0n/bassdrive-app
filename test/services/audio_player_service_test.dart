@@ -58,6 +58,40 @@ void main() {
   });
   tearDown(() => service.dispose());
 
+  test(
+      'car browser selects live and resumes an offline favourite on the same player',
+      () async {
+    final handler = service.mediaHandler;
+    expect(
+        (await handler.getChildren(AudioService.browsableRootId))
+            .map((item) => item.id),
+        ['live_stream', 'resume', 'favourites', 'downloads']);
+    expect(await handler.getChildren('downloads'), isEmpty);
+    service.carLibrary.prepare = (allDays) async {
+      service.setLiveStreamUrl('https://example.com/live');
+      if (allDays) {
+        service.showIndex = ShowIndex({
+          'Monday': ArchiveDay(day: 'Monday', shows: [
+            Show(name: episode.show, episodes: [episode])
+          ])
+        });
+      }
+    };
+    await handler.playFromMediaId('live_stream');
+    expect(service.isLive, isTrue);
+    await StorageService().addToFavourites(episode.id);
+    await saveProgress(const Duration(minutes: 12));
+    expect((await handler.getChildren('favourites')).single.id, episode.id);
+    expect((await handler.getChildren('resume')).single.id, episode.id);
+    downloads.local.complete('/offline/mix.mp3');
+    await handler.playFromMediaId(episode.id);
+    expect(backend.loaded, Uri.file('/offline/mix.mp3'));
+    expect(backend.position, const Duration(minutes: 12));
+    expect(handler.mediaItem.value?.id, episode.id);
+    await handler.pause();
+    expect(backend.playing, isFalse);
+  });
+
   test('loads saved volume at startup and when switching sources', () async {
     await StorageService().setPlaybackVolume(0.4);
     service.dispose();
@@ -1188,6 +1222,9 @@ class _AudioBackend extends Fake implements audio.AudioPlayer {
 }
 
 class _Downloads extends Fake implements DownloadService {
+  @override
+  Map<String, DownloadedEpisode> get downloadedEpisodes => {};
+
   final local = Completer<String?>();
   final autoDownloads = <String>[];
 

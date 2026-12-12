@@ -3,17 +3,16 @@ import 'show.dart';
 
 /// Resolves a [ScheduledShow] to its matching archive [Show], if one exists.
 Show? matchArchiveShow(ScheduledShow scheduled, Iterable<Show> archiveShows) {
-  final target = _normalizeShowName(scheduled.name);
-  if (target.isEmpty) return null;
+  return archiveShows
+      .where((show) => matchesShowName(scheduled.name, show.name))
+      .firstOrNull;
+}
 
-  for (final show in archiveShows) {
-    final full = _normalizeShowName(show.name);
-    if (full == target) return show;
-
-    final base = _normalizeShowName(_stripHostSuffix(show.name));
-    if (base == target) return show;
-  }
-  return null;
+bool matchesShowName(String scheduled, String archive) {
+  final target = _normalizeShowName(scheduled);
+  return target.isNotEmpty &&
+      (target == _normalizeShowName(archive) ||
+          target == _normalizeShowName(_stripHostSuffix(archive)));
 }
 
 String _stripHostSuffix(String name) {

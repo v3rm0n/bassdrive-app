@@ -46,11 +46,21 @@ brew install --cask v3rm0n/tap/bassdrive-radio
 - **Background Playback**: Continue listening with native lock-screen and media notification controls
 - **Adaptive Cross-Platform Design**: Bundled offline typography (`Big Shoulders` + `Instrument Sans`), mobile bottom navigation, and a desktop sidebar layout
 
+### Saved moments
+
+Tap **Save moment** during live playback. Add a note from the confirmation or return to **Saved moments** later. Bassdrive keeps the time, title and available schedule details on this device. It records no audio. Opening the list loads available archive days and checks the show and UTC broadcast start date. Choose a recording manually when the show is missing or several sets match. Playback starts ten seconds before the estimated point. Use the ten-second controls to adjust for edits or delay.
+
+### Sync across devices
+
+In Settings, choose **Sync across devices** and **Create library**. Use **Show pairing code** to back up the code privately. Anyone with the code can read or change your synced library. On another device, scan the QR code on iOS or Android, or enter the recovery code and choose **Restore**. See [sync storage, migration and measurements](docs/sync.md).
+
+See [car integration checks and provisioning](docs/car-playback.md) for the status of Android Auto and CarPlay.
+
 ## Getting Started
 
 ### Prerequisites
 
-- Flutter SDK (3.10.0 or higher)
+- Flutter SDK pinned in [mise.toml](mise.toml)
 - Dart SDK (3.0.0 or higher)
 - Android Studio / Xcode (for mobile builds and simulators)
 
@@ -151,9 +161,11 @@ The app uses the Bassdrive JSON API:
 ## Permissions
 
 ### iOS
+- Optional camera access to scan a pairing code
 - Audio background mode (for playback when app is in background)
 
 ### Android
+- Optional camera access to scan a pairing code
 - Internet access
 - Wake lock (prevent sleep during playback)
 - Foreground service (for background playback)
@@ -166,7 +178,7 @@ The app uses the Bassdrive JSON API:
 ### Linux
 - No special permissions required
 - Tested on Ubuntu 22.04+
-- Requires GTK3 development libraries for building
+- Requires GTK3 and libsecret development libraries for building and a desktop keyring for sync
 
 ## Contributing
 

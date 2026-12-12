@@ -4,7 +4,7 @@
 # to match the target GitHub Release tag.
 app-id: io.maido.bassdrive
 runtime: org.freedesktop.Platform
-runtime-version: '24.08'
+runtime-version: '25.08'
 sdk: org.freedesktop.Sdk
 command: bassdrive_radio
 
