@@ -8,6 +8,8 @@ import '../services/storage_service.dart';
 import '../ui/theme/app_theme_tokens.dart';
 import '../utils/copy_link.dart';
 
+import 'episode_download_button.dart';
+
 // Re-export DownloadType for convenience
 export '../services/download_service.dart' show DownloadType;
 
@@ -18,6 +20,7 @@ class EpisodeListItem extends StatefulWidget {
   final StorageService storageService;
   final VoidCallback? onOpenPlayer;
   final Widget? trailing;
+  final DownloadService? downloadService;
 
   /// Whether to repeat the show name under the title. Off inside a show page.
   final bool showShowName;
@@ -30,6 +33,7 @@ class EpisodeListItem extends StatefulWidget {
     required this.storageService,
     this.onOpenPlayer,
     this.trailing,
+    this.downloadService,
     this.showShowName = true,
   });
 
@@ -42,7 +46,6 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
   bool _isLoading = true;
   bool _isFavourite = false;
   bool _wasCurrentEpisode = false;
-  final DownloadService _downloadService = DownloadService();
 
   @override
   void initState() {
@@ -58,13 +61,6 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
     widget.playerService.addListener(_onPlayerChanged);
     widget.storageService.favouritesListenable
         .addListener(_onFavouritesChanged);
-    _downloadService.addListener(_onDownloadStateChanged);
-  }
-
-  void _onDownloadStateChanged() {
-    if (mounted) {
-      setState(() {});
-    }
   }
 
   void _onFavouritesChanged() {
@@ -82,7 +78,6 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
     widget.playerService.removeListener(_onPlayerChanged);
     widget.storageService.favouritesListenable
         .removeListener(_onFavouritesChanged);
-    _downloadService.removeListener(_onDownloadStateChanged);
     super.dispose();
   }
 
@@ -141,11 +136,6 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
     widget.onOpenPlayer?.call();
   }
 
-  Future<void> _downloadEpisode() async {
-    await _downloadService.downloadEpisode(widget.episode,
-        type: DownloadType.manual);
-  }
-
   void _handleMenuAction(String action) {
     if (action == 'copy') {
       copyLink(
@@ -168,55 +158,6 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
         content: Text(playNext ? 'Playing next' : 'Added to Up Next'),
         duration: const Duration(seconds: 2),
       ));
-  }
-
-  Widget _buildDownloadButton(ThemeData theme) {
-    final status = _downloadService.getDownloadStatus(widget.episode.id);
-    final progress = _downloadService.getDownloadProgress(widget.episode.id);
-
-    switch (status) {
-      case DownloadStatus.downloaded:
-        return const IconButton(
-          icon: Icon(Icons.download_done),
-          tooltip: 'Downloaded',
-          color: AppColors.signal,
-          disabledColor: AppColors.signal,
-          onPressed: null,
-        );
-      case DownloadStatus.downloading:
-        return Tooltip(
-          message: 'Downloading ${(progress * 100).toInt()}%',
-          child: SizedBox(
-            width: 44,
-            height: 44,
-            child: Center(
-              child: SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(
-                  value: progress,
-                  strokeWidth: 2,
-                  backgroundColor: AppColors.outline,
-                ),
-              ),
-            ),
-          ),
-        );
-      case DownloadStatus.error:
-        return IconButton(
-          icon: const Icon(Icons.error_outline),
-          tooltip: 'Download failed. Retry',
-          color: AppColors.error,
-          onPressed: _downloadEpisode,
-        );
-      case DownloadStatus.notDownloaded:
-        return IconButton(
-          icon: const Icon(Icons.download_outlined),
-          tooltip: 'Download',
-          color: AppColors.textMuted,
-          onPressed: _downloadEpisode,
-        );
-    }
   }
 
   Widget _leading({
@@ -393,7 +334,11 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (DownloadService.isSupported)
-                        _buildDownloadButton(theme),
+                        EpisodeDownloadButton(
+                          episode: widget.episode,
+                          service: widget.downloadService ?? DownloadService(),
+                          idleColor: AppColors.textMuted,
+                        ),
                       IconButton(
                         icon: Icon(
                           _isFavourite
