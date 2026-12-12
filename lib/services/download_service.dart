@@ -107,15 +107,23 @@ class DownloadProgress {
 }
 
 class DownloadService extends ChangeNotifier {
-  static const String _downloadsKey = 'downloaded_episodes';
+  static const String indexKey = 'downloaded_episodes';
   static const int maxStorageBytes = 2 * 1024 * 1024 * 1024;
 
   static final DownloadService _instance = DownloadService._internal(Dio());
   factory DownloadService() => _instance;
-  DownloadService._internal(this._dio);
+  DownloadService._internal(
+    this._dio, [
+    this._deleteFile = LocalFileStore.deleteFile,
+  ]);
+
+  final Future<void> Function(String) _deleteFile;
 
   @visibleForTesting
-  factory DownloadService.withClient(Dio dio) => DownloadService._internal(dio);
+  factory DownloadService.withClient(
+    Dio dio, {
+    Future<void> Function(String) deleteFile = LocalFileStore.deleteFile,
+  }) => DownloadService._internal(dio, deleteFile);
 
   static bool get isSupported => LocalFileStore.isSupported;
 
@@ -161,7 +169,7 @@ class DownloadService extends ChangeNotifier {
 
   Future<void> _loadDownloadedEpisodes() async {
     _downloadedEpisodes.clear();
-    final jsonString = _prefs!.getString(_downloadsKey);
+    final jsonString = _prefs!.getString(indexKey);
     if (jsonString != null) {
       try {
         final List<dynamic> jsonList = jsonDecode(jsonString);
@@ -182,7 +190,7 @@ class DownloadService extends ChangeNotifier {
 
   Future<void> _saveDownloadedEpisodes() async {
     final jsonList = _downloadedEpisodes.values.map((e) => e.toJson()).toList();
-    await _prefs?.setString(_downloadsKey, jsonEncode(jsonList));
+    await _prefs?.setString(indexKey, jsonEncode(jsonList));
   }
 
   bool isDownloaded(String episodeId) {
@@ -277,7 +285,7 @@ class DownloadService extends ChangeNotifier {
       if (!started) return;
 
       await _dio.download(
-        episode.encodedUrl,
+        episode.streamUrl,
         localPath,
         cancelToken: cancelToken,
         onReceiveProgress: (received, total) {
@@ -384,26 +392,27 @@ class DownloadService extends ChangeNotifier {
     });
   }
 
-  Future<void> deleteAllDownloads() async {
+  Future<int> deleteAllDownloads() async {
     // Cancel all ongoing downloads
     for (final download in _activeDownloads.values) {
       if (!download.token.isCancelled) {
         download.token.cancel('All downloads deleted');
       }
     }
-    await _withIndex(() async {
+    return _withIndex(() async {
       for (final episode in _downloadedEpisodes.values.toList()) {
         await _removeDownload(episode);
       }
       _downloadProgress.clear();
       await _saveDownloadedEpisodes();
       notifyListeners();
+      return _downloadedEpisodes.length;
     });
   }
 
   Future<bool> _removeDownload(DownloadedEpisode episode) async {
     try {
-      await LocalFileStore.deleteFile(episode.localPath);
+      await _deleteFile(episode.localPath);
     } catch (e) {
       debugPrint('Error deleting file: $e');
       return false;

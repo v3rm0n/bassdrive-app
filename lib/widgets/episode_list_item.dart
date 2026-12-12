@@ -55,6 +55,7 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
       _loadFavouriteStatus();
     }
     _loadProgress();
+    widget.storageService.progressListenable.addListener(_loadProgress);
     widget.playerService.addListener(_onPlayerChanged);
     widget.storageService.favouritesListenable
         .addListener(_onFavouritesChanged);
@@ -79,6 +80,7 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
 
   @override
   void dispose() {
+    widget.storageService.progressListenable.removeListener(_loadProgress);
     widget.playerService.removeListener(_onPlayerChanged);
     widget.storageService.favouritesListenable
         .removeListener(_onFavouritesChanged);
@@ -150,7 +152,7 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
     if (action == 'copy') {
       copyLink(
         context,
-        AudioPlayerService.normalizeStreamUrl(widget.episode.encodedUrl),
+        widget.episode.streamUrl,
         successMessage: 'Episode link copied',
       );
       return;
@@ -288,7 +290,9 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
         isCurrentEpisode && widget.playerService.isPlaying;
 
     ListeningProgress? progress;
-    if (isCurrentEpisode && widget.playerService.duration > Duration.zero) {
+    if (isCurrentEpisode &&
+        !widget.playerService.isEpisodeRestored &&
+        widget.playerService.duration > Duration.zero) {
       progress = ListeningProgress(
         episodeId: widget.episode.id,
         episodeName: widget.episode.displayName,

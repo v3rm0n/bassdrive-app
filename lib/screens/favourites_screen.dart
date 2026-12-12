@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/archive_day.dart';
 import '../models/episode.dart';
 import '../models/show.dart';
+import '../models/show_index.dart';
 import '../services/audio_player_service.dart';
 import '../services/storage_service.dart';
 import '../ui/theme/app_theme_tokens.dart';
@@ -18,6 +19,7 @@ enum SortOption {
 
 class FavouritesScreen extends StatefulWidget {
   final Map<String, ArchiveDay> archive;
+  final ShowIndex? showIndex;
   final bool isArchiveLoading;
   final AudioPlayerService playerService;
   final StorageService storageService;
@@ -25,6 +27,7 @@ class FavouritesScreen extends StatefulWidget {
   const FavouritesScreen({
     super.key,
     required this.archive,
+    this.showIndex,
     this.isArchiveLoading = false,
     required this.playerService,
     required this.storageService,
@@ -37,6 +40,7 @@ class FavouritesScreen extends StatefulWidget {
 
 class _FavouritesScreenState extends State<FavouritesScreen> {
   final TextEditingController _searchController = TextEditingController();
+  late ShowIndex _index;
   List<Episode> _allFavouriteEpisodes = [];
   List<Episode> _filteredEpisodes = [];
   bool _isLoading = true;
@@ -85,31 +89,21 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
     }
 
     final favouriteIds = await widget.storageService.getFavouriteIds();
-    final episodes = <Episode>[];
+    if (!mounted) return;
+    _index = widget.showIndex ?? ShowIndex(widget.archive);
+    final episodes = _index.episodes.values
+        .where((episode) => favouriteIds.contains(episode.id))
+        .toList();
 
-    if (favouriteIds.isNotEmpty) {
-      for (final dayEntry in widget.archive.entries) {
-        for (final show in dayEntry.value.shows) {
-          for (final episode in show.episodes) {
-            if (favouriteIds.contains(episode.id)) {
-              episodes.add(episode);
-            }
-          }
-        }
+    setState(() {
+      _allFavouriteEpisodes = episodes;
+      if (_selectedShowFilter != null &&
+          !episodes.any((e) => e.show == _selectedShowFilter)) {
+        _selectedShowFilter = null;
       }
-    }
-
-    if (mounted) {
-      setState(() {
-        _allFavouriteEpisodes = episodes;
-        if (_selectedShowFilter != null &&
-            !episodes.any((e) => e.show == _selectedShowFilter)) {
-          _selectedShowFilter = null;
-        }
-        _filteredEpisodes = _computeFilteredEpisodes();
-        _isLoading = false;
-      });
-    }
+      _filteredEpisodes = _computeFilteredEpisodes();
+      _isLoading = false;
+    });
   }
 
   List<Episode> _computeFilteredEpisodes() {
@@ -131,34 +125,24 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
 
     switch (_currentSort) {
       case SortOption.dateNewest:
-        episodes.sort((a, b) {
-          if (a.date != null && b.date != null) {
-            return b.date!.compareTo(a.date!);
-          }
-          return b.name.compareTo(a.name);
-        });
+        episodes.sort(Episode.newestFirst);
       case SortOption.dateOldest:
-        episodes.sort((a, b) {
-          if (a.date != null && b.date != null) {
-            return a.date!.compareTo(b.date!);
-          }
-          return a.name.compareTo(b.name);
-        });
+        episodes.sort(Episode.oldestFirst);
       case SortOption.nameAZ:
-        episodes.sort((a, b) => a.displayName.compareTo(b.displayName));
+        episodes.sort(Episode.byTitle);
       case SortOption.nameZA:
-        episodes.sort((a, b) => b.displayName.compareTo(a.displayName));
+        episodes.sort((a, b) => Episode.byTitle(b, a));
       case SortOption.showAZ:
         episodes.sort((a, b) {
           final showCompare = a.show.compareTo(b.show);
           if (showCompare != 0) return showCompare;
-          return a.displayName.compareTo(b.displayName);
+          return Episode.byTitle(a, b);
         });
       case SortOption.showZA:
         episodes.sort((a, b) {
           final showCompare = b.show.compareTo(a.show);
           if (showCompare != 0) return showCompare;
-          return b.displayName.compareTo(a.displayName);
+          return Episode.byTitle(b, a);
         });
     }
 
@@ -374,10 +358,11 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
                                 itemCount: _filteredEpisodes.length,
                                 itemBuilder: (context, index) {
                                   final episode = _filteredEpisodes[index];
-                                  final show = Show(
-                                    name: episode.show,
-                                    episodes: [episode],
-                                  );
+                                  final show = _index.shows[episode.show] ??
+                                      Show(
+                                        name: episode.show,
+                                        episodes: [episode],
+                                      );
                                   return EpisodeListItem(
                                     key: ValueKey(episode.id),
                                     episode: episode,

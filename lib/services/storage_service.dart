@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/api_response.dart';
 import '../models/episode.dart';
 import '../models/listening_progress.dart';
+import 'download_service.dart';
 import 'sync/nostr_sync_codec.dart';
 import 'sync/sync_record.dart';
 
@@ -289,6 +290,10 @@ class StorageService {
   Future<ListeningProgress?> getProgress(String episodeId) async {
     if (_prefs == null) await initialize();
 
+    return getProgressSync(episodeId);
+  }
+
+  ListeningProgress? getProgressSync(String episodeId) {
     final key = '$_progressKey.$episodeId';
     final isCompleted = _ensureCompletedCache().contains(episodeId);
 
@@ -402,14 +407,18 @@ class StorageService {
         _progressVersion.value++;
       });
 
-  /// Clears all local app state, including the sync link.
+  /// Clears preferences and the sync link while keeping offline downloads.
   Future<void> clearAllAppState() {
     return _queueAppStateWrite(() async {
       if (_prefs == null) await initialize();
 
       _favouritesCache?.clear();
       _completedCache?.clear();
-      await _prefs!.clear();
+      // Never clear and restore the index. Concurrent downloads and queued
+      // access-time writes retain sole ownership of it throughout the reset.
+      for (final key in _prefs!.getKeys()) {
+        if (key != DownloadService.indexKey) await _prefs!.remove(key);
+      }
       _storedSyncState = null;
       _syncChanges.value++;
       _followedShowsCache.clear();

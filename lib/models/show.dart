@@ -28,14 +28,7 @@ class Show {
 
     if (normalize) {
       episodesList.removeWhere((episode) => !_isAudioUrl(episode.encodedUrl));
-      episodesList.sort((a, b) {
-        final dateA = a.date;
-        final dateB = b.date;
-        if (dateA != null && dateB != null) {
-          return dateB.compareTo(dateA);
-        }
-        return b.name.compareTo(a.name);
-      });
+      episodesList.sort(Episode.newestFirst);
     }
 
     return Show(name: json['name'] as String, episodes: episodesList);

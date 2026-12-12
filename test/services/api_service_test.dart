@@ -36,7 +36,7 @@ ResponseBody _jsonResponse(Object payload, {int statusCode = 200}) {
 }
 
 void main() {
-  test('fetchArchive loads v2 manifest and schedule without downloading days',
+  test('fetchArchive exposes the manifest before optional schedule loading',
       () async {
     final adapter = _StubAdapter((options) {
       switch (options.uri.toString()) {
@@ -69,6 +69,9 @@ void main() {
 
     final response = await api.fetchArchive();
 
+    expect(adapter.requestedUrls, [ApiService.baseUrl]);
+    expect(response.schedule, isEmpty);
+    final slots = await api.fetchSchedule(response.scheduleUrl!);
     expect(adapter.requestedUrls, [
       'https://bd.maido.io/v2/api.json',
       'https://bd.maido.io/v2/schedule.json',
@@ -80,7 +83,7 @@ void main() {
       response.archiveDayUrls['Monday'],
       'https://bd.maido.io/v2/archive/monday.json',
     );
-    expect(response.schedule.map((s) => s.name), ['Trainspotting Sessions']);
+    expect(slots.map((s) => s.name), ['Trainspotting Sessions']);
   });
 
   test('fetchArchiveDay fetches and normalizes a single day archive', () async {
@@ -156,5 +159,6 @@ void main() {
     expect(response.live, 'https://bassdrive.radioca.st/stream');
     expect(response.schedule, isEmpty);
     expect(response.days, ['Monday']);
+    await expectLater(api.fetchSchedule(response.scheduleUrl!), throwsException);
   });
 }

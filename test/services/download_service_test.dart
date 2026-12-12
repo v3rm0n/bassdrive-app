@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:bassdrive_radio/models/episode.dart';
+import 'package:bassdrive_radio/models/listening_progress.dart';
 import 'package:bassdrive_radio/services/download_service.dart';
+import 'package:bassdrive_radio/services/storage_service.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -71,6 +74,93 @@ void main() {
     binding.defaultBinaryMessenger.setMockMethodCallHandler(pathProvider, null);
     await directory.delete(recursive: true);
   });
+
+  for (final accessBeforeRestart in [false, true]) {
+    test('reset retains downloads with local access=$accessBeforeRestart',
+        () async {
+      final auto = cached('auto');
+      final manual = cached('manual', type: DownloadType.manual);
+      await seed([auto, manual]);
+      final storage = StorageService();
+      await storage.initialize();
+      await storage.clearAllAppState();
+      if (accessBeforeRestart) {
+        expect(await service.getLocalPath('auto'), auto.localPath);
+        await service.evictAutoDownloadsForSpace();
+      }
+      await (await SharedPreferences.getInstance()).reload();
+      service = DownloadService.withClient(Dio()..httpClientAdapter = adapter);
+      await service.initialize();
+      expect(service.totalDownloadedBytes, 20);
+      expect(service.downloadedEpisodes['auto']?.type, DownloadType.auto);
+      expect(service.downloadedEpisodes['manual']?.type, DownloadType.manual);
+      expect(await service.getLocalPath('manual'), manual.localPath);
+      expect(adapter.requests, 0);
+      expect(await service.deleteAllDownloads(), 0);
+      expect(await File(manual.localPath).exists(), isFalse);
+      expect(await File(auto.localPath).exists(), isFalse);
+    });
+  }
+
+  test('reset during transfer and queued access retains both files', () async {
+    await seed([cached('old')]);
+    await StorageService().initialize();
+    adapter.release = Completer<void>();
+    final transfer = service.downloadEpisode(episode);
+    await adapter.started.future;
+    await service.getLocalPath('old');
+    final reset = StorageService().clearAllAppState();
+    adapter.release!.complete();
+    await Future.wait([transfer, reset]);
+    await service.initialize();
+    expect(service.downloadedEpisodes.keys, unorderedEquals(['old', episode.id]));
+  });
+
+  test('delete all reports and keeps files that failed deletion', () async {
+    final retained = cached('retained');
+    service = DownloadService.withClient(Dio(), deleteFile: (path) async {
+      if (path == retained.localPath) throw const FileSystemException();
+      await File(path).delete();
+    });
+    await seed([retained, cached('removed')]);
+    expect(await service.deleteAllDownloads(), 1);
+    await service.initialize();
+    expect(service.downloadedEpisodes.keys, ['retained']);
+    expect(service.totalDownloadedBytes, retained.fileSize);
+  });
+
+  for (final type in DownloadType.values) {
+    for (final scheme in ['http', 'https']) {
+      test('$type requests HTTPS and retains $scheme identity on restart',
+          () async {
+        const path = 'archives.bassdrivearchive.com/Mix%20A%2FB.mp3';
+        final id = '$scheme://$path';
+        final mix = Episode(name: 'Mix', show: 'Show', url: id, encodedUrl: id);
+        await seed([]);
+        final storage = StorageService();
+        await storage.initialize();
+        await storage.addToFavourites(id);
+        await storage.saveProgress(ListeningProgress(
+          episodeId: id,
+          episodeName: mix.name,
+          showName: mix.show,
+          position: const Duration(minutes: 8),
+          lastPlayed: DateTime.now(),
+        ));
+        await service.downloadEpisode(mix, type: type);
+        expect(adapter.urls, ['https://$path']);
+        await service.initialize();
+        await storage.initialize();
+        expect(storage.isFavouriteSync(mix.id), isTrue);
+        expect((await storage.getProgress(mix.id))?.position,
+            const Duration(minutes: 8));
+        expect(service.downloadedEpisodes[id]?.originalUrl, id);
+        expect(await service.getLocalPath(id), isNotNull);
+        await service.downloadEpisode(mix, type: type);
+        expect(adapter.requests, 1);
+      });
+    }
+  }
 
   test('round-trips download metadata and defaults legacy entries to manual',
       () {
@@ -222,7 +312,10 @@ void main() {
 }
 
 class _DownloadAdapter implements HttpClientAdapter {
-  int requests = 0;
+  final urls = <String>[];
+  int get requests => urls.length;
+  final started = Completer<void>();
+  Completer<void>? release;
 
   @override
   Future<ResponseBody> fetch(
@@ -230,7 +323,9 @@ class _DownloadAdapter implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
-    requests++;
+    urls.add(options.uri.toString());
+    if (!started.isCompleted) started.complete();
+    await release?.future;
     return ResponseBody.fromBytes([1, 2, 3, 4], 200,
         headers: {
           Headers.contentLengthHeader: ['4'],

@@ -1,11 +1,15 @@
 import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:bassdrive_radio/models/archive_day.dart';
 import 'package:bassdrive_radio/models/episode.dart';
 import 'package:bassdrive_radio/models/listening_progress.dart';
+import 'package:bassdrive_radio/models/show.dart';
+import 'package:bassdrive_radio/models/show_index.dart';
 import 'package:bassdrive_radio/services/audio_player_service.dart';
 import 'package:bassdrive_radio/services/download_service.dart';
 import 'package:bassdrive_radio/services/storage_service.dart';
+import 'package:bassdrive_radio/services/sync/sync_record.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart' as audio;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -199,6 +203,27 @@ void main() {
       await completeEpisode(advances: true);
       expect(service.isLive, isTrue);
       expect(backend.loaded, Uri.parse(liveUrl));
+    });
+
+    test('next in show uses days loaded after playback started', () async {
+      await storage.setEndOfEpisodeBehavior(EndOfEpisodeBehavior.nextInShow);
+      await service.playEpisode(episode, showEpisodes: [episode]);
+      final older = Episode(
+        name: 'Earlier',
+        show: episode.show,
+        url: 'https://example.com/earlier',
+        encodedUrl: 'https://example.com/earlier',
+      );
+      service.showIndex = ShowIndex({
+        'Friday': ArchiveDay(day: 'Friday', shows: [
+          Show(name: episode.show, episodes: [older]),
+        ]),
+        'Saturday': ArchiveDay(day: 'Saturday', shows: [
+          Show(name: episode.show, episodes: [episode, older]),
+        ]),
+      });
+      await completeEpisode(advances: true);
+      expect(service.currentEpisode, older);
     });
 
     test('completion follows the supplied show order and stops at the end',
@@ -718,6 +743,65 @@ void main() {
     expect(backend.playing, isFalse);
     expect(notifications, 1);
   });
+
+  for (final change in ['resume', 'seek', 'completed', 'reset']) {
+    test('delayed sync after restoration handles $change', () async {
+      final storage = StorageService();
+      const original = Duration(minutes: 10);
+      const synced = Duration(minutes: 52);
+      const chosen = Duration(minutes: 23);
+      await saveProgress(original);
+      await storage.linkSync('test', []);
+      final state = storage.syncState!;
+      final key = 'progress:${episode.id}';
+      final timestamp = state.records[key]!.changedAt + 10000;
+      final remote = (await storage.getProgress(episode.id))!
+          .copyWith(position: synced);
+      final pending = Completer<List<SyncRecord>>();
+      final sync = pending.future.then((records) => storage.mergeSync(
+            state.device,
+            {'relay': records},
+            {'relay'},
+          ));
+      downloads.local.complete(null);
+      service.restoreEpisode(episode, position: original);
+      if (change == 'seek') await service.seek(chosen);
+      pending.complete([
+        SyncRecord(SyncField.progress, episode.id, remote.toJson(), timestamp,
+            'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
+        if (change == 'completed')
+          SyncRecord(SyncField.completed, episode.id, true, timestamp + 1,
+              'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
+        if (change == 'reset')
+          SyncRecord(SyncField.progressReset, '', true, timestamp + 1,
+              'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
+      ]);
+      await sync;
+      final expected = switch (change) {
+        'resume' => synced,
+        'seek' => chosen,
+        _ => Duration.zero,
+      };
+      expect(service.position, expected);
+      await service.play();
+      expect(backend.position, expected);
+      if (change == 'resume') {
+        await saveProgress(service.position);
+        final outbound = storage.syncState!.records[key]!;
+        expect(outbound.device, state.device);
+        expect((outbound.value as Map)['position'], synced.inMilliseconds);
+        await storage.mergeSync(state.device, {
+          'relay': [
+            SyncRecord(SyncField.progress, episode.id,
+                remote.copyWith(position: original).toJson(),
+                outbound.changedAt + 1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
+          ],
+        }, {'relay'});
+        expect(service.position, synced);
+        expect(backend.position, synced);
+      }
+    });
+  }
 
   test('play loads a restored episode at its saved position', () async {
     const position = Duration(minutes: 12);

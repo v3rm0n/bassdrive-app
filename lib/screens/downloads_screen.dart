@@ -68,10 +68,15 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     );
 
     if (confirmed == true) {
-      await _downloadService.deleteAllDownloads();
+      final remaining = await _downloadService.deleteAllDownloads();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('All downloads deleted')),
+          SnackBar(
+            content: Text(remaining == 0
+                ? 'All downloads deleted'
+                : 'Could not delete $remaining '
+                    '${remaining == 1 ? 'download' : 'downloads'}. Try again.'),
+          ),
         );
       }
     }

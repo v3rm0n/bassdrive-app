@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/episode.dart';
 import '../models/scheduled_show.dart';
 import '../models/show.dart';
+import '../models/show_index.dart';
 import '../services/audio_player_service.dart';
 import '../services/download_service.dart';
 import '../services/storage_service.dart';
@@ -22,6 +23,9 @@ class FullPlayer extends StatefulWidget {
   final String? nowPlaying;
   final List<ScheduledShow> schedule;
   final List<Show> archiveShows;
+  final ValueNotifier<ShowIndex>? showIndex;
+  final VoidCallback? onScheduleOpened;
+  final VoidCallback? onScheduleClosed;
   final void Function(Episode episode)? onOpenShow;
   final void Function(Show show)? onOpenArchiveShow;
 
@@ -34,6 +38,9 @@ class FullPlayer extends StatefulWidget {
     this.nowPlaying,
     this.schedule = const [],
     this.archiveShows = const [],
+    this.showIndex,
+    this.onScheduleOpened,
+    this.onScheduleClosed,
     this.onOpenShow,
     this.onOpenArchiveShow,
   });
@@ -186,25 +193,27 @@ class _FullPlayerState extends State<FullPlayer> {
     }
   }
 
-  void _openBroadcastSchedule() {
+  Future<void> _openBroadcastSchedule() async {
     final liveStreamUrl = widget.liveStreamUrl;
     final canTuneLive = liveStreamUrl != null &&
         !(widget.playerService.isLive && widget.playerService.isPlaying);
-    final followedIds = {
-      for (final show in widget.archiveShows)
-        if (widget.storageService.isShowFollowedSync(show.id)) show.id,
-    };
-
-    showBroadcastSchedule(
-      context,
-      widget.schedule,
-      archiveShows: widget.archiveShows,
-      followedShowIds: followedIds,
-      onOpenShow: widget.onOpenArchiveShow,
-      onTuneLive: canTuneLive
-          ? () => widget.playerService.playLiveStream(liveStreamUrl)
-          : null,
-    );
+    final closed = widget.onScheduleClosed;
+    widget.onScheduleOpened?.call();
+    try {
+      await showBroadcastSchedule(
+        context,
+        widget.schedule,
+        archiveShows: widget.archiveShows,
+        showIndex: widget.showIndex,
+        storage: widget.storageService,
+        onOpenShow: widget.onOpenArchiveShow,
+        onTuneLive: canTuneLive
+            ? () => widget.playerService.playLiveStream(liveStreamUrl)
+            : null,
+      );
+    } finally {
+      closed?.call();
+    }
   }
 
   Widget _buildSleepTimerButton(BuildContext context) {
@@ -466,9 +475,7 @@ class _FullPlayerState extends State<FullPlayer> {
     final showLiveBadge = viewState.isLive || (isReadyState && liveAvailable);
     final currentEpisode = widget.playerService.currentEpisode;
     final isArchive = currentEpisode != null && !viewState.isLive;
-    final link = isArchive
-        ? AudioPlayerService.normalizeStreamUrl(currentEpisode.encodedUrl)
-        : liveStreamUrl;
+    final link = isArchive ? currentEpisode.streamUrl : liveStreamUrl;
     final onOpenShow = widget.onOpenShow;
     _shownDownload = null;
 

@@ -1,7 +1,53 @@
+import 'package:bassdrive_radio/models/archive_day.dart';
+import 'package:bassdrive_radio/models/episode.dart';
 import 'package:bassdrive_radio/models/show.dart';
+import 'package:bassdrive_radio/models/show_index.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('multi-day lookup deduplicates overlaps and retains source days', () {
+    const name = 'Miles Ahead Radio - Will Miles';
+    final episodes = List.generate(61, (i) => Episode(
+      name: 'Mix $i', show: name, url: 'mix/$i', encodedUrl: 'mix/$i',
+    ));
+    final index = ShowIndex({
+      'Friday': ArchiveDay(day: 'Friday', shows: [
+        Show(name: name, episodes: episodes.take(47).toList()),
+      ]),
+      'Saturday': ArchiveDay(day: 'Saturday', shows: [
+        Show(name: name, episodes: episodes.skip(46).toList()),
+      ]),
+    });
+    expect(index.days[name], {'Friday', 'Saturday'});
+    expect(index.shows[name]!.episodes, hasLength(61));
+    expect(index.shows[name]!.episodes.toSet(), episodes.toSet());
+  });
+
+  test('calendar dates precede undated audio with deterministic ties', () {
+    final show = Show.fromJson({
+      'name': 'Show',
+      'episodes': [
+        for (final name in [
+          'Undated', '[2025.02.29] Invalid', '20261301-100000-Invalid',
+          '[2024.02.29] Alpha', '20261211-220110-Zulu',
+        ])
+          {'name': name, 'show': 'Show', 'url': name, 'encodedUrl': name},
+      ],
+    });
+    final episodes = show.episodes;
+    expect(episodes, hasLength(5));
+    expect(episodes.first.date, DateTime(2026, 12, 11));
+    expect(episodes.first.title, 'Zulu');
+    expect(episodes.first.id, '20261211-220110-Zulu');
+    expect(episodes[1].date, DateTime(2024, 2, 29));
+    expect(episodes.skip(2).map((e) => e.date), everyElement(isNull));
+    expect((episodes.toList()..sort(Episode.oldestFirst)).first.title, 'Alpha');
+    final titles = episodes.take(2).toList()..sort(Episode.byTitle);
+    expect(titles.map((e) => e.title), ['Alpha', 'Zulu']);
+    final tie = Episode.fromJson({...titles.first.toJson(), 'encodedUrl': 'z'});
+    expect(Episode.newestFirst(titles.first, tie), lessThan(0));
+  });
+
   test('archive shows skip folders and text files but keep extensionless audio',
       () {
     final filenames = ['2006/', 'test.txt', 'Mix.mp3', 'Extensionless mix'];

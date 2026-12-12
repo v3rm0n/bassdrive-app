@@ -71,6 +71,7 @@ class ApiResponse {
   final Map<String, String> archiveDayUrls;
   final DateTime? updated;
   final List<ScheduledShow> schedule;
+  final String? scheduleUrl;
 
   ApiResponse({
     required this.live,
@@ -78,6 +79,7 @@ class ApiResponse {
     this.archiveDayUrls = const {},
     this.updated,
     this.schedule = const [],
+    this.scheduleUrl,
   });
 
   static List<ScheduledShow> parseSchedule(Object? scheduleData) {
@@ -128,6 +130,7 @@ class ApiResponse {
       archiveDayUrls: Map.unmodifiable(archiveDayUrls),
       updated: updated,
       schedule: parseSchedule(json['schedule']),
+      scheduleUrl: json['scheduleUrl'] as String?,
     );
   }
 
@@ -137,6 +140,7 @@ class ApiResponse {
       'archive': archive.map((key, value) => MapEntry(key, value.toJson())),
       if (archiveDayUrls.isNotEmpty) 'archiveDayUrls': archiveDayUrls,
       if (updated != null) 'updated': updated!.toIso8601String(),
+      if (scheduleUrl != null) 'scheduleUrl': scheduleUrl,
       if (schedule.isNotEmpty)
         'schedule': schedule.map((show) => show.toJson()).toList(),
     };
@@ -155,6 +159,15 @@ class ApiResponse {
 
   bool get hasAllArchiveDays => unloadedDays.isEmpty;
 
+  ApiResponse withSchedule(List<ScheduledShow> slots) => ApiResponse(
+        live: live,
+        archive: archive,
+        archiveDayUrls: archiveDayUrls,
+        updated: updated,
+        scheduleUrl: scheduleUrl,
+        schedule: slots,
+      );
+
   ApiResponse withArchiveDays(Map<String, ArchiveDay> loadedDays) {
     if (loadedDays.isEmpty) return this;
     final merged = <String, ArchiveDay>{...archive, ...loadedDays};
@@ -172,6 +185,7 @@ class ApiResponse {
       archiveDayUrls: archiveDayUrls,
       updated: updated,
       schedule: schedule,
+      scheduleUrl: scheduleUrl,
     );
   }
 }

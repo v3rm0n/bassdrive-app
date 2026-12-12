@@ -113,9 +113,9 @@ Future<void> showSettingsSheet(
                 context,
                 title: 'Clear all app state?',
                 message:
-                    'Clear saved settings, favourites, followed shows, listening '
-                    'history, and the download list on this device? '
-                    'Downloaded audio files stay on this device.'
+                    'Clear saved settings, favourites, followed shows, '
+                    'and listening history on this device? '
+                    'Downloaded audio and the download list stay on this device.'
                     '${storageService.syncState == null ? '' : ' This also disconnects sync.'}',
                 action: storageService.clearAllAppState,
               ),

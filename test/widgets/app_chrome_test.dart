@@ -5,6 +5,7 @@ import 'package:bassdrive_radio/models/api_response.dart';
 import 'package:bassdrive_radio/models/episode.dart';
 import 'package:bassdrive_radio/models/archive_day.dart';
 import 'package:bassdrive_radio/models/listening_progress.dart';
+import 'package:bassdrive_radio/models/scheduled_show.dart';
 import 'package:bassdrive_radio/models/show.dart';
 import 'package:bassdrive_radio/screens/show_detail_screen.dart';
 import 'package:bassdrive_radio/widgets/full_player.dart';
@@ -12,6 +13,7 @@ import 'package:bassdrive_radio/services/api_service.dart';
 import 'package:bassdrive_radio/services/audio_player_service.dart';
 import 'package:bassdrive_radio/services/download_service.dart';
 import 'package:bassdrive_radio/services/storage_service.dart';
+import 'package:bassdrive_radio/services/sync/sync_record.dart';
 import 'package:bassdrive_radio/utils/platform_utils.dart';
 import 'package:bassdrive_radio/utils/theme.dart';
 import 'package:bassdrive_radio/utils/web_safe_area.dart';
@@ -187,6 +189,46 @@ void main() {
       }
     });
   }
+
+  testWidgets('imported completion and reset refresh the row and shelf',
+      (tester) async {
+    final storage = StorageService();
+    final archive = _archiveResponse({'Friday': 'Followed'});
+    final mix = archive.archive['Friday']!.shows.single.episodes.single;
+    await storage.followShow(mix.show);
+    await storage.saveProgress(_progressFor(mix, DateTime.now()));
+    await storage.linkSync('test', []);
+    final state = storage.syncState!;
+    final timestamp = state.records['progress:${mix.id}']!.changedAt + 1;
+    await tester.pumpWidget(
+      _archiveTestApp(_RefreshApiService(archive, archive)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(Tab, 'Following'));
+    await tester.pumpAndSettle();
+    expect(find.text('CONTINUE LISTENING'), findsOneWidget);
+    expect(find.textContaining('% played'), findsOneWidget);
+    await storage.mergeSync(state.device, {
+      'relay': [
+        SyncRecord(SyncField.completed, mix.id, true, timestamp,
+            'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
+      ],
+    }, {'relay'});
+    await tester.pumpAndSettle();
+    expect(find.text('CONTINUE LISTENING'), findsNothing);
+    expect(find.text('Followed, Played'), findsOneWidget);
+    await storage.mergeSync(state.device, {
+      'relay': [
+        SyncRecord(SyncField.progressReset, '', true, timestamp + 1,
+            'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
+      ],
+    }, {'relay'});
+    await tester.pumpAndSettle();
+    expect(find.text('Followed, Played'), findsNothing);
+    expect(find.text('CONTINUE LISTENING'), findsNothing);
+  });
 
   testWidgets('Archive shelf shows recent unfinished episodes and opens Radio',
       (tester) async {
@@ -617,6 +659,244 @@ void main() {
     // Both days are persisted in the cache.
     final cached = await storage.getCachedArchive();
     expect(cached?.archive.keys.toList(), ['Monday', 'Friday']);
+  });
+
+  for (final scenario in [
+    'manifest first',
+    'day first',
+    'new version',
+    'empty',
+  ]) {
+    testWidgets('pending Friday survives refresh: $scenario', (tester) async {
+      final api = _ControlledApi();
+      final storage = StorageService();
+      final version = DateTime.utc(2020);
+      final empty = scenario == 'empty';
+      final changed = scenario == 'new version';
+      final urls = {
+        if (!empty) 'Monday': 'https://example.com/monday',
+        'Friday': 'https://example.com/friday',
+      };
+      await storage.saveCachedArchive(ApiResponse(
+        live: 'https://example.com/live',
+        archiveDayUrls: urls,
+        updated: version,
+        archive: empty ? {} : _archiveResponse({'Monday': 'Saved'}).archive,
+      ));
+      await tester.pumpWidget(_archiveTestApp(api));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Archive'));
+      await tester.pump();
+      await tester.pump();
+      await tester.tap(find.text('Fri'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(api.days.keys, ['Friday']);
+      final requests = api.days['Friday']!;
+      final friday =
+          _archiveResponse({'Friday': 'Friday mix'}).archive['Friday']!;
+      if (scenario == 'day first') {
+        requests.single.complete(friday);
+        await tester.pump();
+      }
+      api.manifest.complete(ApiResponse(
+        live: 'https://example.com/live',
+        archiveDayUrls: urls,
+        updated: changed ? DateTime.utc(2021) : version,
+        archive: const {},
+      ));
+      await tester.pump();
+      await tester.pump();
+      expect(requests, hasLength(changed ? 2 : 1));
+      if (changed) {
+        requests.first.complete(
+          _archiveResponse({'Friday': 'Stale'}).archive['Friday']!,
+        );
+        await tester.pump();
+        expect(find.text('Stale'), findsNothing);
+      }
+      if (!requests.last.isCompleted) requests.last.complete(friday);
+      await tester.pumpAndSettle();
+      expect(find.text('Friday mix'), findsOneWidget);
+      final saved = (await storage.getCachedArchive())!;
+      expect(saved.archive['Friday']!.shows.single.name, 'Friday mix');
+      expect(saved.archive.containsKey('Monday'), !empty && !changed);
+    });
+  }
+
+  testWidgets('Radio plays while the optional schedule is pending',
+      (tester) async {
+    final api = _ControlledApi();
+    final player = _FakeAudioPlayerService();
+    api.manifest.complete(ApiResponse(
+      live: 'https://example.com/live',
+      archive: const {},
+      scheduleUrl: 'https://example.com/schedule',
+    ));
+    await tester.pumpWidget(_archiveTestApp(api, player: player));
+    await tester.pumpAndSettle();
+    expect(api.scheduleCalls, 1);
+    await tester.tap(find.byIcon(Icons.play_arrow));
+    await tester.pump();
+    expect(player.liveStarts, ['https://example.com/live']);
+    expect(api.days, isEmpty);
+    api.schedule.completeError(Exception('offline'));
+    await tester.pumpAndSettle();
+    expect(player.registeredLiveStreamUrl, player.liveStarts.single);
+  });
+
+  testWidgets('an older schedule cannot overwrite a refreshed schedule',
+      (tester) async {
+    final api = _ControlledApi();
+    final pending = api.schedule;
+    api.manifest.complete(ApiResponse(
+      live: 'https://example.com/live',
+      archive: _archiveResponse({'Friday': 'Show'}).archive,
+      scheduleUrl: 'https://example.com/schedule',
+    ));
+    await tester.pumpWidget(_archiveTestApp(api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    api.schedule = Completer<List<ScheduledShow>>();
+    await tester.widget<RefreshIndicator>(find.byType(RefreshIndicator))
+        .onRefresh();
+    expect(api.scheduleCalls, 2);
+    final start = DateTime.now().add(const Duration(hours: 1));
+    api.schedule.complete([
+      ScheduledShow(name: 'New', start: start,
+          end: start.add(const Duration(hours: 1))),
+    ]);
+    await tester.pumpAndSettle();
+    pending.complete([]);
+    await tester.pumpAndSettle();
+    final saved = (await StorageService().getCachedArchive())!;
+    expect(saved.schedule.single.name, 'New');
+  });
+
+  testWidgets('cached radio polls through failed refresh and keeps slots',
+      (tester) async {
+    final api = _ControlledApi();
+    final player = _FakeAudioPlayerService();
+    final start = DateTime.now().add(const Duration(hours: 1));
+    await StorageService().saveCachedArchive(ApiResponse(
+      live: 'https://example.com/live',
+      archive: const {},
+      schedule: [
+        ScheduledShow(name: 'Saved', start: start,
+            end: start.add(const Duration(hours: 1))),
+      ],
+    ));
+    await tester.pumpWidget(_archiveTestApp(api, player: player));
+    await tester.pumpAndSettle();
+    expect(api.polls, 1);
+    api.manifest.completeError(Exception('offline'));
+    await tester.pump(const Duration(minutes: 2));
+    expect(api.polls, 2);
+    expect(player.registeredLiveStreamUrl, 'https://example.com/live');
+    expect(find.byTooltip('Broadcast schedule'), findsOneWidget);
+  });
+
+  testWidgets('schedule failure retains slots and merges newly loaded days',
+      (tester) async {
+    final api = _ControlledApi();
+    final start = DateTime.now().add(const Duration(hours: 1));
+    await StorageService().saveCachedArchive(ApiResponse(
+      live: 'https://example.com/live',
+      archive: const {},
+      schedule: [
+        ScheduledShow(name: 'Saved', start: start,
+            end: start.add(const Duration(hours: 1))),
+      ],
+    ));
+    api.manifest.complete(ApiResponse(
+      live: 'https://example.com/live',
+      archive: const {},
+      scheduleUrl: 'https://example.com/schedule',
+      archiveDayUrls: const {'Friday': 'https://example.com/friday'},
+    ));
+    await tester.pumpWidget(_archiveTestApp(api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Archive'));
+    await tester.pump();
+    await tester.pump();
+    api.days['Friday']!.single.complete(
+        _archiveResponse({'Friday': 'Loaded'}).archive['Friday']!);
+    await tester.pumpAndSettle();
+    api.schedule.completeError(Exception('offline'));
+    await tester.pumpAndSettle();
+    final cached = (await StorageService().getCachedArchive())!;
+    expect(cached.schedule.single.name, 'Saved');
+    expect(cached.archive.keys, ['Friday']);
+  });
+
+  testWidgets('cold schedule resolves followed shows as archive days arrive',
+      (tester) async {
+    const name = 'Miles Ahead Radio - Will Miles';
+    await StorageService().followShow(name);
+    final api = _ControlledApi();
+    final start = DateTime.now().add(const Duration(days: 1));
+    api.manifest.complete(ApiResponse(
+      live: 'https://example.com/live',
+      archive: const {},
+      archiveDayUrls: const {
+        'Friday': 'https://example.com/friday',
+        'Saturday': 'https://example.com/saturday',
+        'Sunday': 'https://example.com/sunday',
+      },
+      schedule: [
+        for (final title in ['Miles Ahead Radio', 'Unmatched'])
+          ScheduledShow(name: title, start: start,
+              end: start.add(const Duration(hours: 1))),
+      ],
+    ));
+    await tester.pumpWidget(_archiveTestApp(api));
+    await tester.pumpAndSettle();
+    expect(api.days, isEmpty);
+    await tester.tap(find.byTooltip('Broadcast schedule'));
+    await tester.pumpAndSettle();
+    expect(find.text('FOLLOWING'), findsNothing);
+    api.days['Sunday']!.single.completeError(Exception('offline'));
+    api.days['Friday']!.single.complete(
+        _archiveResponse({'Friday': name}).archive['Friday']!);
+    await tester.pumpAndSettle();
+    expect(find.text('FOLLOWING'), findsOneWidget);
+    expect(find.byTooltip('Open show archive'), findsOneWidget);
+    await tester.tap(find.byTooltip('Open show archive'));
+    await tester.pumpAndSettle();
+    api.days['Saturday']!.single.complete(
+        _archiveResponse({'Saturday': name}).archive['Saturday']!);
+    await tester.pumpAndSettle();
+    final detail =
+        tester.widget<ShowDetailScreen>(find.byType(ShowDetailScreen));
+    expect(detail.show.episodes, hasLength(2));
+  });
+
+  testWidgets('Play latest starts the newest valid date from a saved show',
+      (tester) async {
+    const name = 'Xposure';
+    final newest = _archiveEpisode('20261209-220110-New', name, 'new');
+    final player = _FakeAudioPlayerService();
+    final archive = ApiResponse(live: 'https://example.com/live', archive: {
+      'Friday': ArchiveDay(day: 'Friday', shows: [
+        Show(name: name, episodes: [
+          _archiveEpisode('[2026.13.02] Invalid', name, 'invalid'),
+          _archiveEpisode('Undated', name, 'undated'),
+          _archiveEpisode('[2026.11.24] Old', name, 'old'),
+          newest,
+        ]),
+      ]),
+    });
+    await tester.pumpWidget(_archiveTestApp(
+        _RefreshApiService(archive, archive), player: player));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(name));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Play latest'));
+    await tester.pumpAndSettle();
+    expect(player.currentEpisode?.id, newest.id);
   });
 
   testWidgets('Stale cache with unchanged v2 updated preserves cached days', (
@@ -1284,6 +1564,36 @@ ApiResponse _archiveResponse(
       },
     );
 
+class _ControlledApi extends ApiService {
+  final manifest = Completer<ApiResponse>();
+  var schedule = Completer<List<ScheduledShow>>();
+  final days = <String, List<Completer<ArchiveDay>>>{};
+  int polls = 0;
+  int scheduleCalls = 0;
+
+  @override
+  Future<ApiResponse> fetchArchive() => manifest.future;
+
+  @override
+  Future<List<ScheduledShow>> fetchSchedule(String url) {
+    scheduleCalls++;
+    return schedule.future;
+  }
+
+  @override
+  Future<ArchiveDay> fetchArchiveDay(String day, String url) {
+    final pending = Completer<ArchiveDay>();
+    (days[day] ??= []).add(pending);
+    return pending.future;
+  }
+
+  @override
+  Future<String?> fetchNowPlaying() async {
+    polls++;
+    return null;
+  }
+}
+
 class _RefreshApiService extends ApiService {
   _RefreshApiService(this.initial, this.refreshed);
 
@@ -1323,6 +1633,9 @@ class _PendingApiService extends ApiService {
 }
 
 class _FailingApiService extends ApiService {
+  @override
+  Future<String?> fetchNowPlaying() async => null;
+
   int fetchCallCount = 0;
 
   @override

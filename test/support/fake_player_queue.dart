@@ -1,8 +1,11 @@
 import 'package:bassdrive_radio/models/episode.dart';
+import 'package:bassdrive_radio/models/show_index.dart';
 import 'package:bassdrive_radio/services/audio_player_service.dart';
 import 'package:flutter/foundation.dart';
 
 mixin FakePlayerQueue on ChangeNotifier implements AudioPlayerService {
+  @override
+  ShowIndex? showIndex;
   final _queue = <Episode>[];
   String? registeredLiveStreamUrl;
   @override

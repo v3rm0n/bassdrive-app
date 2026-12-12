@@ -4,6 +4,7 @@ import '../models/archive_day.dart';
 import '../models/episode.dart';
 import '../models/listening_progress.dart';
 import '../models/show.dart';
+import '../models/show_index.dart';
 import '../services/audio_player_service.dart';
 import '../services/storage_service.dart';
 import '../ui/theme/app_theme_tokens.dart';
@@ -13,7 +14,10 @@ import 'show_detail_screen.dart';
 
 class ArchiveScreen extends StatefulWidget {
   final Map<String, ArchiveDay> archive;
+  final ShowIndex? showIndex;
   final List<String>? availableDays;
+  final int generation;
+  final ValueChanged<Show>? onOpenShow;
   final Set<String> loadingDays;
   final Set<String> failedDays;
   final AudioPlayerService playerService;
@@ -25,7 +29,10 @@ class ArchiveScreen extends StatefulWidget {
   const ArchiveScreen({
     super.key,
     required this.archive,
+    this.showIndex,
     this.availableDays,
+    this.generation = 0,
+    this.onOpenShow,
     this.loadingDays = const {},
     this.failedDays = const {},
     required this.playerService,
@@ -54,7 +61,7 @@ class _ArchiveScreenState extends State<ArchiveScreen>
 
   late TabController _tabController;
   late Future<List<ListeningProgress>> _recentProgress;
-  late Map<String, Episode> _episodesById;
+  late ShowIndex _index;
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   bool _isSearching = false;
@@ -68,7 +75,7 @@ class _ArchiveScreenState extends State<ArchiveScreen>
     super.initState();
     _tabController = _createTabController(_days);
     _tabController.addListener(_onTabChanged);
-    _episodesById = _indexEpisodes();
+    _index = widget.showIndex ?? ShowIndex(widget.archive);
     _recentProgress = widget.storageService.getRecentProgress(limit: 10);
     widget.storageService.progressListenable
         .addListener(_refreshRecentProgress);
@@ -91,7 +98,9 @@ class _ArchiveScreenState extends State<ArchiveScreen>
           .addListener(_refreshFollowedShows);
       _recentProgress = widget.storageService.getRecentProgress(limit: 10);
     }
-    if (oldWidget.archive != widget.archive) _episodesById = _indexEpisodes();
+    if (oldWidget.archive != widget.archive) {
+      _index = widget.showIndex ?? ShowIndex(widget.archive);
+    }
 
     final oldDays = oldWidget.availableDays ?? oldWidget.archive.keys.toList();
     final days = _days;
@@ -108,7 +117,8 @@ class _ArchiveScreenState extends State<ArchiveScreen>
       _tabController.addListener(_onTabChanged);
       _lastRequestedTabIndex = null;
       _scheduleActiveTabRequest();
-    } else if (oldWidget.archive.isNotEmpty && widget.archive.isEmpty) {
+    } else if (oldWidget.generation != widget.generation ||
+        (oldWidget.archive.isNotEmpty && widget.archive.isEmpty)) {
       _lastRequestedTabIndex = null;
       _scheduleActiveTabRequest();
     }
@@ -168,12 +178,6 @@ class _ArchiveScreenState extends State<ArchiveScreen>
     _searchController.dispose();
     super.dispose();
   }
-
-  Map<String, Episode> _indexEpisodes() => {
-        for (final day in widget.archive.values)
-          for (final show in day.shows)
-            for (final episode in show.episodes) episode.id: episode,
-      };
 
   void _refreshRecentProgress() {
     setState(() {
@@ -299,7 +303,7 @@ class _ArchiveScreenState extends State<ArchiveScreen>
                   const SizedBox(width: AppSpacing.xs),
               itemBuilder: (context, index) {
                 final item = progress[index];
-                final episode = _episodesById[item.episodeId] ??
+                final episode = _index.episodes[item.episodeId] ??
                     Episode(
                       name: item.episodeName,
                       show: item.showName,
@@ -466,13 +470,11 @@ class _ArchiveScreenState extends State<ArchiveScreen>
   Widget _buildFollowing(ThemeData theme) {
     final shows = <String, Show>{};
     final episodes = <String, Episode>{};
-    for (final day in widget.archive.values) {
-      for (final show in day.shows) {
-        if (!widget.storageService.isShowFollowedSync(show.id)) continue;
-        shows.putIfAbsent(show.id, () => show);
-        for (final episode in show.episodes) {
-          episodes[episode.id] = episode;
-        }
+    for (final show in _index.shows.values) {
+      if (!widget.storageService.isShowFollowedSync(show.id)) continue;
+      shows[show.id] = show;
+      for (final episode in show.episodes) {
+        episodes[episode.id] = episode;
       }
     }
     final isLoadingMore = widget.loadingDays.isNotEmpty;
@@ -509,7 +511,7 @@ class _ArchiveScreenState extends State<ArchiveScreen>
     }
 
     final followedShows = shows.values.toList();
-    final latestEpisodes = episodes.values.toList()..sort(_newestFirst);
+    final latestEpisodes = episodes.values.toList()..sort(Episode.newestFirst);
     return Column(
       children: [
         if (isLoadingMore) const LinearProgressIndicator(minHeight: 2),
@@ -560,19 +562,18 @@ class _ArchiveScreenState extends State<ArchiveScreen>
   Widget _buildSearchResults(ThemeData theme) {
     final query = _searchQuery.toLowerCase();
     final shows = [
-      for (final entry in widget.archive.entries)
-        for (final show in entry.value.shows)
-          if (show.name.toLowerCase().contains(query))
-            MapEntry(entry.key, show),
+      for (final show in _index.shows.values)
+        if (show.name.toLowerCase().contains(query))
+          MapEntry(_index.days[show.id]!.join(', '), show),
     ];
-    final episodes = _episodesById.values
+    final episodes = _index.episodes.values
         .where(
           (episode) =>
               episode.name.toLowerCase().contains(query) ||
               episode.title.toLowerCase().contains(query),
         )
         .toList()
-      ..sort(_newestFirst);
+      ..sort(Episode.newestFirst);
     final isLoadingMore = widget.loadingDays.isNotEmpty;
     if (shows.isEmpty && episodes.isEmpty) {
       if (isLoadingMore) {
@@ -622,15 +623,6 @@ class _ArchiveScreenState extends State<ArchiveScreen>
     );
   }
 
-  static int _newestFirst(Episode a, Episode b) {
-    final dateA = a.date;
-    final dateB = b.date;
-    if (dateA == null && dateB != null) return 1;
-    if (dateA != null && dateB == null) return -1;
-    final byDate = dateA != null && dateB != null ? dateB.compareTo(dateA) : 0;
-    return byDate == 0 ? b.name.compareTo(a.name) : byDate;
-  }
-
   Widget _buildSectionHeader(String label, {int? count}) {
     return Container(
       padding: const EdgeInsets.symmetric(
@@ -659,6 +651,7 @@ class _ArchiveScreenState extends State<ArchiveScreen>
     return EpisodeListItem(
       key: ValueKey(episode.id),
       episode: episode,
+      show: _index.shows[episode.show],
       playerService: widget.playerService,
       storageService: widget.storageService,
       onOpenPlayer: widget.onPlayEpisode,
@@ -677,6 +670,11 @@ class _ArchiveScreenState extends State<ArchiveScreen>
   }
 
   void _openShow(Show show) {
+    show = _index.shows[show.id] ?? show;
+    if (widget.onOpenShow != null) {
+      widget.onOpenShow!(show);
+      return;
+    }
     Navigator.push(
       context,
       MaterialPageRoute(

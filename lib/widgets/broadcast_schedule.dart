@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../models/scheduled_show.dart';
 import '../models/show.dart';
+import '../models/show_index.dart';
+import '../services/storage_service.dart';
 import '../ui/theme/app_theme_tokens.dart';
 import '../utils/copy_link.dart';
 
@@ -242,6 +244,8 @@ Future<void> showBroadcastSchedule(
   BuildContext context,
   List<ScheduledShow> schedule, {
   Iterable<Show> archiveShows = const [],
+  ValueNotifier<ShowIndex>? showIndex,
+  StorageService? storage,
   Set<String> followedShowIds = const {},
   void Function(Show show)? onOpenShow,
   VoidCallback? onTuneLive,
@@ -257,13 +261,26 @@ Future<void> showBroadcastSchedule(
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadii.xl)),
     ),
-    builder: (context) => _BroadcastScheduleSheet(
-      schedule: schedule,
-      archiveShows: archiveShows.toList(growable: false),
-      followedShowIds: followedShowIds,
-      onOpenShow: onOpenShow,
-      onTuneLive: onTuneLive,
-      clock: clock,
+    builder: (context) => ListenableBuilder(
+      listenable: Listenable.merge([
+        showIndex,
+        storage?.followedShowsListenable,
+      ]),
+      builder: (context, _) {
+        final shows = showIndex?.value.shows.values ?? archiveShows;
+        return _BroadcastScheduleSheet(
+          schedule: schedule,
+          archiveShows: shows.toList(growable: false),
+          followedShowIds: {
+            ...followedShowIds,
+            for (final show in shows)
+              if (storage?.isShowFollowedSync(show.id) == true) show.id,
+          },
+          onOpenShow: onOpenShow,
+          onTuneLive: onTuneLive,
+          clock: clock,
+        );
+      },
     ),
   );
 }
@@ -293,7 +310,6 @@ class _BroadcastScheduleSheet extends StatefulWidget {
 class _BroadcastScheduleSheetState extends State<_BroadcastScheduleSheet> {
   late final Map<DateTime, List<ScheduledShow>> _byDay;
   late final List<DateTime> _days;
-  late final Map<ScheduledShow, Show?> _matchedShows;
   late DateTime? _selectedDay;
   Timer? _tickTimer;
 
@@ -304,19 +320,14 @@ class _BroadcastScheduleSheetState extends State<_BroadcastScheduleSheet> {
     final today = DateUtils.dateOnly(now);
 
     final byDay = <DateTime, List<ScheduledShow>>{};
-    final matched = <ScheduledShow, Show?>{};
     for (final show in widget.schedule) {
       if (!show.end.isAfter(today)) continue;
       final day = DateUtils.dateOnly(show.start.toLocal());
       byDay.putIfAbsent(day, () => []).add(show);
-      if (widget.archiveShows.isNotEmpty) {
-        matched[show] = matchArchiveShow(show, widget.archiveShows);
-      }
     }
 
     _byDay = byDay;
     _days = byDay.keys.toList()..sort();
-    _matchedShows = matched;
     _selectedDay = _pickInitialDay(now);
 
     if (_days.isNotEmpty) {
@@ -474,7 +485,8 @@ class _BroadcastScheduleSheetState extends State<_BroadcastScheduleSheet> {
                     itemBuilder: (context, index) {
                       final show = dayShows[index];
                       final phase = _phaseFor(show, now, nextStart);
-                      final matchedShow = _matchedShows[show];
+                      final matchedShow =
+                          matchArchiveShow(show, widget.archiveShows);
                       final isFollowed = matchedShow != null &&
                           widget.followedShowIds.contains(matchedShow.id);
 

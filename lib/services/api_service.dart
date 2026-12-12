@@ -56,7 +56,13 @@ class ApiService {
       final response = await _dio.get(url);
 
       if (response.statusCode == 200) {
-        return ApiResponse.parseSchedule(response.data);
+        final data = response.data;
+        if (data is! List) throw const FormatException('Invalid schedule');
+        final slots = ApiResponse.parseSchedule(data);
+        if (data.isNotEmpty && slots.isEmpty) {
+          throw const FormatException('No valid schedule slots');
+        }
+        return slots;
       } else {
         throw Exception('Failed to load schedule: ${response.statusCode}');
       }
@@ -87,26 +93,15 @@ class ApiService {
     }
   }
 
-  /// Fetches the lightweight v2 manifest and schedule so the Radio screen can
-  /// render immediately without downloading the full weekly archive.
+  /// Publish the manifest before either optional resource is requested.
   Future<ApiResponse> fetchArchive() async {
     final manifest = await fetchManifest();
-    var schedule = const <ScheduledShow>[];
-    final scheduleUrl = manifest.scheduleUrl;
-    if (scheduleUrl != null) {
-      try {
-        schedule = await fetchSchedule(scheduleUrl);
-      } catch (_) {
-        // Live playback and archive browsing still work if schedule fails.
-      }
-    }
-
     return ApiResponse(
       live: manifest.live,
       archive: const {},
       archiveDayUrls: manifest.archiveDayUrls,
       updated: manifest.updated,
-      schedule: schedule,
+      scheduleUrl: manifest.scheduleUrl,
     );
   }
 }

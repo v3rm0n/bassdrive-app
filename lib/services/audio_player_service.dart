@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart' hide PlayerState;
 import '../models/episode.dart';
+import '../models/show_index.dart';
 import '../services/storage_service.dart';
 import '../services/download_service.dart';
 import '../services/local_file_store.dart';
@@ -25,6 +26,7 @@ class AudioPlayerService extends ChangeNotifier {
   PlayerState _state = PlayerState.idle;
   Episode? _currentEpisode;
   List<Episode>? _showContext;
+  ShowIndex? showIndex;
   final _queue = <Episode>[];
   // Keep the advertised stream separate from the URL of an active session.
   String? _liveStreamUrl;
@@ -117,15 +119,8 @@ class AudioPlayerService extends ChangeNotifier {
     }
   }
 
-  /// Upgrades known Bassdrive archive HTTP URLs to HTTPS so playback works
-  /// on Web (no mixed content) and iOS App Transport Security.
-  static String normalizeStreamUrl(String url) {
-    const httpArchivePrefix = 'http://archives.bassdrivearchive.com/';
-    if (url.startsWith(httpArchivePrefix)) {
-      return 'https://archives.bassdrivearchive.com/${url.substring(httpArchivePrefix.length)}';
-    }
-    return url;
-  }
+  static String normalizeStreamUrl(String url) =>
+      Episode.normalizeStreamUrl(url);
 
   void _initializePlayer() {
     _subscriptions
@@ -224,7 +219,11 @@ class AudioPlayerService extends ChangeNotifier {
     }
 
     final behavior = _storageService.endOfEpisodeBehavior;
-    final showContext = _showContext;
+    final indexed = showIndex?.shows[episode.show]?.episodes;
+    final showContext =
+        indexed != null && indexed.any((e) => e.id == episode.id)
+            ? indexed
+            : _showContext;
     if (behavior == EndOfEpisodeBehavior.nextInShow && showContext != null) {
       final index = showContext.indexWhere((item) => item.id == episode.id);
       if (index >= 0 && index + 1 < showContext.length) {
@@ -573,6 +572,7 @@ class AudioPlayerService extends ChangeNotifier {
       return;
     }
 
+    _storageService.progressListenable.addListener(_refreshRestoredProgress);
     _isEpisodeRestored = true;
     _currentEpisode = episode;
     _isLive = false;
@@ -581,6 +581,21 @@ class AudioPlayerService extends ChangeNotifier {
     _duration = duration;
     _error = null;
     notifyListeners();
+  }
+
+  void _refreshRestoredProgress() {
+    final episode = _currentEpisode;
+    if (!_isEpisodeRestored || episode == null) return;
+    final progress = _storageService.getProgressSync(episode.id);
+    _position = progress == null || progress.isCompleted
+        ? Duration.zero
+        : progress.position;
+    _duration = progress?.duration ?? Duration.zero;
+    notifyListeners();
+  }
+
+  void _detachRestoredProgress() {
+    _storageService.progressListenable.removeListener(_refreshRestoredProgress);
   }
 
   void setLiveStreamUrl(String? url) {
@@ -629,6 +644,7 @@ class AudioPlayerService extends ChangeNotifier {
     _downloadService.cancelAutoDownloads();
     _changingSource = true;
     _playOnSourceLoad = true;
+    _detachRestoredProgress();
     _isEpisodeRestored = false;
     _state = _isReconnecting ? PlayerState.buffering : PlayerState.loading;
     if (episode?.id != _currentEpisode?.id) _sleepTimerEndOfEpisode = false;
@@ -850,6 +866,7 @@ class AudioPlayerService extends ChangeNotifier {
     if (_currentEpisode != null &&
         (_isEpisodeRestored ||
             (!_changingSource && _player.audioSource == null))) {
+      _detachRestoredProgress();
       _position = position;
       notifyListeners();
       return;
@@ -876,6 +893,7 @@ class AudioPlayerService extends ChangeNotifier {
     if (request != _request) return;
     _changingSource = false;
     _sleepTimerEndOfEpisode = false;
+    _detachRestoredProgress();
     _isEpisodeRestored = false;
     unawaited(_storageService.clearLastPlayedEpisode());
     _error = null;
@@ -900,6 +918,7 @@ class AudioPlayerService extends ChangeNotifier {
 
   @override
   void dispose() {
+    _detachRestoredProgress();
     _clearLiveReconnect();
     _stopWebPositionTicker();
     _sleepTimer?.cancel();
