@@ -11,9 +11,7 @@ enum SortOption {
   dateNewest,
   dateOldest,
   nameAZ,
-  nameZA,
   showAZ,
-  showZA,
 }
 
 class FavouritesScreen extends StatefulWidget {
@@ -146,19 +144,11 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
         });
       case SortOption.nameAZ:
         episodes.sort((a, b) => a.displayName.compareTo(b.displayName));
-      case SortOption.nameZA:
-        episodes.sort((a, b) => b.displayName.compareTo(a.displayName));
       case SortOption.showAZ:
         episodes.sort((a, b) {
           final showCompare = a.show.compareTo(b.show);
           if (showCompare != 0) return showCompare;
           return a.displayName.compareTo(b.displayName);
-        });
-      case SortOption.showZA:
-        episodes.sort((a, b) {
-          final showCompare = b.show.compareTo(a.show);
-          if (showCompare != 0) return showCompare;
-          return b.displayName.compareTo(a.displayName);
         });
     }
 
@@ -200,12 +190,8 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
         return 'Oldest';
       case SortOption.nameAZ:
         return 'Title A-Z';
-      case SortOption.nameZA:
-        return 'Title Z-A';
       case SortOption.showAZ:
         return 'Show A-Z';
-      case SortOption.showZA:
-        return 'Show Z-A';
     }
   }
 

@@ -185,10 +185,6 @@ class DownloadService extends ChangeNotifier {
     await _prefs?.setString(_downloadsKey, jsonEncode(jsonList));
   }
 
-  bool isDownloaded(String episodeId) {
-    return _downloadedEpisodes.containsKey(episodeId);
-  }
-
   Future<String?> getLocalPath(String episodeId) async {
     if (!isSupported) return null;
     return _withIndex(() async {
