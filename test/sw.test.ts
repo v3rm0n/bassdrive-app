@@ -36,7 +36,7 @@ test("upgrade preserves other caches and serves the shell offline", async () => 
   assert.deepEqual([...names], [current, "other"]);
 
   for (const request of [
-    ...["api", "schedule", "monday"].map((feed) => new Request("https://bd.maido.io/v2/" + feed + ".json")),
+    ...["api", "schedule", "archive/monday"].map((feed) => new Request("https://bd.maido.io/v2/" + feed + ".json")),
     new Request(origin + "/audio", { headers: { Range: "bytes=0-" } }),
     new Request(origin, { method: "POST" }),
   ]) {
