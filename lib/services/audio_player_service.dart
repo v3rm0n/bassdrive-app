@@ -512,6 +512,11 @@ class AudioPlayerService extends ChangeNotifier {
     Duration? startPosition,
     List<Episode>? showEpisodes,
   }) {
+    // Library rows and car controls can start a restored set without calling
+    // play(). Its displayed position tracks sync until the listener seeks.
+    if (_isEpisodeRestored && _currentEpisode?.id == episode.id) {
+      startPosition ??= _position;
+    }
     if (showEpisodes != null) _queue.setShow(showEpisodes);
     _clearLiveReconnect();
     _liveActive = false;

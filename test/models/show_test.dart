@@ -56,6 +56,30 @@ void main() {
     expect(Episode.newestFirst(titles.first, tie), lessThan(0));
   });
 
+  test('a valid compact prefix wins over bracketed dates in the title', () {
+    final episode = Episode(
+        name: '20261211-123456-Rewind [2024.02.30]',
+        show: 'Rewind',
+        url: 'mix',
+        encodedUrl: 'mix');
+    expect(episode.date, DateTime(2026, 12, 11));
+    expect(episode.title, 'Rewind [2024.02.30]');
+  });
+
+  test('archive HTTPS upgrade matches the whole host regardless of case', () {
+    const path = '/a%2fb%20c?key=A%3Db#part';
+    expect(
+        Episode.normalizeStreamUrl('HTTP://Archives.Bassdrivearchive.com$path'),
+        'https://Archives.Bassdrivearchive.com$path');
+    for (final host in [
+      'archives.bassdrivearchive.com.example.com',
+      'other.example.com'
+    ]) {
+      final url = 'http://$host$path';
+      expect(Episode.normalizeStreamUrl(url), url);
+    }
+  });
+
   test('archive shows skip folders and text files but keep extensionless audio',
       () {
     final filenames = ['2006/', 'test.txt', 'Mix.mp3', 'Extensionless mix'];
