@@ -3,9 +3,6 @@
 // Stamped with the git SHA during CI builds so every deploy gets a fresh cache.
 const CACHE_VERSION = '__BUILD_VERSION__';
 const STATIC_CACHE = `bassdrive-static-${CACHE_VERSION}`;
-const API_CACHE = 'bassdrive-api-v1';
-const API_URL = 'https://bd.maido.io/api.json';
-
 const PRECACHE_URLS = [
   './',
   'index.html',
@@ -49,7 +46,10 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key !== STATIC_CACHE && key !== API_CACHE)
+            .filter((key) =>
+              key === 'bassdrive-api-v1' ||
+              (key.startsWith('bassdrive-static-') && key !== STATIC_CACHE),
+            )
             .map((key) => caches.delete(key)),
         ),
       )
@@ -66,12 +66,6 @@ self.addEventListener('fetch', (event) => {
   }
 
   const url = new URL(request.url);
-
-  // Stale-while-revalidate for the archive catalog JSON so repeat opens are instant.
-  if (url.href === API_URL) {
-    event.respondWith(staleWhileRevalidateApi(event, request));
-    return;
-  }
 
   // Only cache same-origin app shell & static assets.
   if (url.origin !== self.location.origin) {
@@ -93,32 +87,6 @@ self.addEventListener('fetch', (event) => {
 
   event.respondWith(cacheFirstStatic(request));
 });
-
-async function staleWhileRevalidateApi(event, request) {
-  const cache = await caches.open(API_CACHE);
-  const cached = await cache.match(API_URL);
-
-  const networkPromise = fetch(request)
-    .then(async (response) => {
-      if (response && response.ok) {
-        await cache.put(API_URL, response.clone());
-      }
-      return response;
-    })
-    .catch((err) => {
-      if (cached) {
-        return cached;
-      }
-      throw err;
-    });
-
-  if (cached) {
-    event.waitUntil(networkPromise.catch(() => {}));
-    return cached;
-  }
-
-  return networkPromise;
-}
 
 async function handleNavigation(event, request) {
   const cache = await caches.open(STATIC_CACHE);
