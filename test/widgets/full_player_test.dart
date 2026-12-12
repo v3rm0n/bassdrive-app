@@ -753,6 +753,20 @@ void main() {
     expect(downloads.requests, [(_archiveEpisode, DownloadType.manual)]);
   });
 
+  testWidgets('manual downloads explain a full cache and allow retry',
+      (tester) async {
+    final player = _FakeAudioPlayerService(
+      currentEpisode: _archiveEpisode,
+      state: PlayerState.paused,
+    );
+    final downloads = _FakeDownloadService()..atLimit = true;
+    await _pumpDownloadPlayer(tester, player, downloads);
+    await tester.tap(find.byTooltip('Download episode'));
+    await tester.pumpAndSettle();
+    expect(find.text(DownloadService.storageLimitMessage), findsOneWidget);
+    expect(find.byTooltip('Download failed. Retry'), findsOneWidget);
+  });
+
   testWidgets('FullPlayer rebuilds only for visible download changes', (
     tester,
   ) async {
@@ -889,6 +903,7 @@ Future<void> _pumpDownloadPlayer(
 class _FakeDownloadService extends ChangeNotifier implements DownloadService {
   final _downloads = <String, DownloadProgress>{};
   final requests = <(Episode, DownloadType)>[];
+  bool atLimit = false;
 
   @override
   Map<String, DownloadProgress> get downloadProgress => _downloads;
@@ -922,6 +937,14 @@ class _FakeDownloadService extends ChangeNotifier implements DownloadService {
     DownloadType type = DownloadType.manual,
   }) async {
     requests.add((episode, type));
+    if (atLimit) {
+      _downloads[episode.id] = DownloadProgress(
+        episodeId: episode.id,
+        status: DownloadStatus.error,
+        error: DownloadService.storageLimitMessage,
+      );
+      notifyListeners();
+    }
   }
 
   @override
