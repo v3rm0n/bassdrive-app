@@ -82,9 +82,10 @@ void main() {
     );
 
     final theme = Theme.of(tester.element(find.text('Test Home')));
-    expect(theme.extension<BroadcastCardTheme>(), isNotNull);
-    expect(theme.extension<BroadcastPillTheme>(), isNotNull);
-    expect(theme.extension<TransportControlTheme>(), isNotNull);
-    expect(theme.extension<SectionHeaderTheme>(), isNotNull);
+    final transport = theme.extension<TransportControlTheme>()!;
+    expect(transport.primaryBackground, AppColors.signal);
+    expect(transport.primaryIcon, AppColors.onSignal);
+    final navigation = theme.extension<NavigationChromeTheme>()!;
+    expect(navigation.sidebarBackground, AppColors.surface);
   });
 }

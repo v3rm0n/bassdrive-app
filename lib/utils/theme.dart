@@ -4,19 +4,6 @@ import '../ui/theme/app_theme_tokens.dart';
 import '../ui/theme/component_theme_extensions.dart';
 
 class AppTheme {
-  static const Color primaryColor = AppColors.signal;
-  static const Color secondaryColor = AppColors.signal;
-  static const Color accentColor = AppColors.signal;
-  static const Color backgroundColor = AppColors.background;
-  static const Color surfaceColor = AppColors.surface;
-  static const Color cardColor = AppColors.surfaceRaised;
-  static const Color textPrimary = AppColors.textPrimary;
-  static const Color textSecondary = AppColors.textSecondary;
-  static const Color textMuted = AppColors.textMuted;
-  static const Color dividerColor = AppColors.outline;
-  static const Color errorColor = AppColors.error;
-  static const Color successColor = AppColors.success;
-
   static ThemeData get darkTheme {
     const colorScheme = ColorScheme.dark(
       primary: AppColors.signal,
@@ -252,10 +239,7 @@ class AppTheme {
       ),
       iconTheme: const IconThemeData(color: AppColors.textSecondary),
       extensions: <ThemeExtension<dynamic>>[
-        BroadcastCardTheme.standard(),
-        BroadcastPillTheme.standard(),
         TransportControlTheme.standard(),
-        SectionHeaderTheme.standard(),
         NavigationChromeTheme.standard(),
       ],
     );
