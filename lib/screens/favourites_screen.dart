@@ -270,12 +270,7 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
                                   style: AppTypography.kicker(size: 10),
                                 ),
                                 const SizedBox(width: AppSpacing.xs),
-                                for (final sort in [
-                                  SortOption.dateNewest,
-                                  SortOption.dateOldest,
-                                  SortOption.nameAZ,
-                                  SortOption.showAZ,
-                                ])
+                                for (final sort in SortOption.values)
                                   Padding(
                                     padding: const EdgeInsets.only(right: 6),
                                     child: _FilterPill(
