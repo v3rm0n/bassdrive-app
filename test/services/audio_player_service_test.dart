@@ -871,6 +871,18 @@ void main() {
     expect(backend.position, position);
   });
 
+  test(
+      'selecting the restored episode from the library preserves a deliberate seek',
+      () async {
+    downloads.local.complete(null);
+    const chosen = Duration(minutes: 23);
+    service.restoreEpisode(episode, position: const Duration(minutes: 10));
+    await service.seek(chosen);
+    await saveProgress(const Duration(minutes: 52));
+    await service.playEpisode(episode, showEpisodes: [episode]);
+    expect(backend.position, chosen);
+  });
+
   test('playback saves the episode and clears it on live, stop and completion',
       () async {
     final storage = StorageService();

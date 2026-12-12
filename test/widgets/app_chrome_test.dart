@@ -773,6 +773,124 @@ void main() {
     });
   }
 
+  testWidgets('a new stream supersedes the cached metadata poll',
+      (tester) async {
+    final api = _ControlledApi()..deferPolls = true;
+    final player = _FakeAudioPlayerService();
+    await StorageService().saveCachedArchive(
+      _archiveResponse({'Monday': 'Saved'}, live: 'https://example.com/old'),
+    );
+    await tester.pumpWidget(_archiveTestApp(api, player: player));
+    await tester.pumpAndSettle();
+    expect(api.polls, 1);
+    api.manifest.complete(_archiveResponse({'Monday': 'Fresh'}));
+    await tester.pumpAndSettle();
+    expect(api.polls, 2);
+    api.pendingPolls.last.complete('Current title');
+    await tester.pump();
+    api.pendingPolls.first.complete('Obsolete title');
+    await tester.pumpAndSettle();
+    expect(player.liveNowPlaying, 'Current title');
+    await tester.pump(const Duration(minutes: 2));
+    expect(api.polls, 3);
+    api.pendingPolls.last.complete('Next title');
+    await tester.pumpAndSettle();
+    expect(player.liveNowPlaying, 'Next title');
+  });
+
+  for (final following in [true, false]) {
+    final tab = following ? 'Following' : 'Favourites';
+    testWidgets('$tab loads missing days when the first synced item arrives',
+        (tester) async {
+      final storage = StorageService();
+      await storage.linkSync('test', []);
+      final days =
+          _archiveResponse({'Monday': 'First', 'Friday': 'Late'}).archive;
+      final mix = days['Friday']!.shows.single.episodes.single;
+      final api = _V2ProgressiveApiService(
+        updated: DateTime.utc(2026, 12, 3),
+        days: days,
+        failingDaysOnce: {'Friday'},
+      );
+      await tester.pumpWidget(_archiveTestApp(api));
+      await tester.pumpAndSettle();
+      if (following) {
+        await tester.tap(find.text('Archive'));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.text(tab));
+      await tester.pumpAndSettle();
+      expect(api.dayFetchCalls, isNot(contains('Friday')));
+      await storage.mergeSync(storage.syncState!.device, {
+        'relay': [
+          SyncRecord(
+              following ? SyncField.followedShow : SyncField.favourite,
+              following ? mix.show : mix.id,
+              true,
+              123000,
+              'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
+        ],
+      }, {
+        'relay'
+      });
+      await tester.pumpAndSettle();
+      expect(api.dayFetchCalls, ['Monday', 'Friday']);
+      expect(find.text('Retry missing days'), findsOneWidget);
+      await tester.tap(find.text('Retry missing days'));
+      await tester.pumpAndSettle();
+      expect(api.dayFetchCalls, ['Monday', 'Friday', 'Friday']);
+      expect(
+          tester
+              .widget<EpisodeListItem>(find.byType(EpisodeListItem))
+              .episode
+              .id,
+          mix.id);
+    });
+  }
+
+  testWidgets('offstage Following defers new archive requests until visible',
+      (tester) async {
+    final api = _V2ProgressiveApiService(
+      updated: DateTime.utc(2026, 12, 3),
+      days: _archiveResponse({'Monday': 'Early', 'Friday': 'Late'}).archive,
+    );
+    await tester.pumpWidget(_archiveTestApp(api));
+    await tester.pumpAndSettle();
+    for (final tab in ['Archive', 'Following', 'Radio']) {
+      await tester.tap(find.text(tab));
+      await tester.pumpAndSettle();
+    }
+    await StorageService().followShow('Late');
+    await tester.pumpAndSettle();
+    expect(api.dayFetchCalls, ['Monday']);
+    await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    expect(api.dayFetchCalls, ['Monday', 'Friday']);
+    expect(find.widgetWithText(ActionChip, 'Late'), findsOneWidget);
+  });
+
+  testWidgets(
+      'search keeps partial results visible while retrying missing days',
+      (tester) async {
+    final api = _V2ProgressiveApiService(
+      updated: DateTime.utc(2026, 12, 3),
+      days: _archiveResponse({'Monday': 'Early', 'Friday': 'Late'}).archive,
+      failingDaysOnce: {'Friday'},
+    );
+    await tester.pumpWidget(_archiveTestApp(api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'mix');
+    await tester.pumpAndSettle();
+    expect(find.byType(EpisodeListItem), findsOneWidget);
+    await tester.tap(find.text('Retry missing days'));
+    await tester.pumpAndSettle();
+    expect(find.byType(EpisodeListItem), findsNWidgets(2));
+    expect(api.dayFetchCalls, ['Monday', 'Friday', 'Friday']);
+    expect(find.text('Retry missing days'), findsNothing);
+  });
+
   testWidgets('Radio plays while the optional schedule is pending',
       (tester) async {
     final api = _ControlledApi();
@@ -1627,6 +1745,8 @@ class _ControlledApi extends ApiService {
   var schedule = Completer<List<ScheduledShow>>();
   final days = <String, List<Completer<ArchiveDay>>>{};
   int polls = 0;
+  bool deferPolls = false;
+  final pendingPolls = <Completer<String?>>[];
   int scheduleCalls = 0;
 
   @override
@@ -1648,7 +1768,10 @@ class _ControlledApi extends ApiService {
   @override
   Future<String?> fetchNowPlaying() async {
     polls++;
-    return null;
+    if (!deferPolls) return null;
+    final pending = Completer<String?>();
+    pendingPolls.add(pending);
+    return pending.future;
   }
 }
 

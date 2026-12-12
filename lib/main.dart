@@ -145,7 +145,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Map<String, ArchiveDay>? _indexedArchive;
   int _openArchiveViews = 0;
   Timer? _nowPlayingTimer;
-  bool _fetchingNowPlaying = false;
+  Object? _nowPlayingRequest;
 
   late bool _lastIsPlaying;
   late bool _lastIsLive;
@@ -349,6 +349,8 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _startNowPlayingPolling() {
+    // A cached stream's poll may still be in flight when the live URL changes.
+    _nowPlayingRequest = null;
     unawaited(_refreshNowPlaying());
     _nowPlayingTimer ??= Timer.periodic(
       const Duration(minutes: 2),
@@ -365,13 +367,15 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _refreshNowPlaying() async {
-    if (_fetchingNowPlaying) return;
-    _fetchingNowPlaying = true;
+    if (_nowPlayingRequest != null) return;
+    final request = _nowPlayingRequest = Object();
     try {
       final title = await _apiService.fetchNowPlaying();
-      if (mounted) _playerService.updateLiveMetadata(title);
+      if (mounted && _nowPlayingRequest == request) {
+        _playerService.updateLiveMetadata(title);
+      }
     } finally {
-      _fetchingNowPlaying = false;
+      if (_nowPlayingRequest == request) _nowPlayingRequest = null;
     }
   }
 
@@ -586,7 +590,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   storageService: _storageService,
                   onPlayEpisode: _navigateToPlayer,
                   onRequestDay: _archive.ensureDayLoaded,
-                  onRequestAllDays: _archive.ensureAllDaysLoaded,
+                  onRequestAllDays:
+                      _currentIndex == 1 ? _archive.ensureAllDaysLoaded : null,
                   onRefresh: _refreshArchive,
                 ),
         ),
@@ -597,6 +602,10 @@ class _HomeScreenState extends State<HomeScreen> {
               : FavouritesScreen(
                   archive: data.archive,
                   showIndex: _showIndex.value,
+                  onRequestAllDays:
+                      _currentIndex == 2 ? _archive.ensureAllDaysLoaded : null,
+                  hasMissingDays:
+                      data.unloadedDays.any(_archive.failedDays.contains),
                   isArchiveLoading: !data.hasAllArchiveDays &&
                       _archive.loadingDays.isNotEmpty,
                   playerService: _playerService,

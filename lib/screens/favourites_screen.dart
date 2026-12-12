@@ -6,6 +6,7 @@ import '../models/show_index.dart';
 import '../services/audio_player_service.dart';
 import '../services/storage_service.dart';
 import '../ui/theme/app_theme_tokens.dart';
+import '../widgets/archive_retry.dart';
 import '../widgets/episode_list_item.dart';
 
 enum SortOption {
@@ -19,6 +20,8 @@ class FavouritesScreen extends StatefulWidget {
   final Map<String, ArchiveDay> archive;
   final ShowIndex? showIndex;
   final bool isArchiveLoading;
+  final bool hasMissingDays;
+  final VoidCallback? onRequestAllDays;
   final AudioPlayerService playerService;
   final StorageService storageService;
   final VoidCallback? onPlayEpisode;
@@ -27,6 +30,8 @@ class FavouritesScreen extends StatefulWidget {
     required this.archive,
     this.showIndex,
     this.isArchiveLoading = false,
+    this.hasMissingDays = false,
+    this.onRequestAllDays,
     required this.playerService,
     required this.storageService,
     this.onPlayEpisode,
@@ -42,6 +47,7 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
   List<Episode> _allFavouriteEpisodes = [];
   List<Episode> _filteredEpisodes = [];
   bool _isLoading = true;
+  bool _hasFavourites = false;
   SortOption _currentSort = SortOption.dateNewest;
   String _searchQuery = '';
   String? _selectedShowFilter;
@@ -77,10 +83,11 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
   }
 
   void _onFavouritesChanged() {
-    _loadFavourites(showSpinner: false);
+    _loadFavourites(requestDays: true);
   }
 
-  Future<void> _loadFavourites({bool showSpinner = false}) async {
+  Future<void> _loadFavourites(
+      {bool showSpinner = false, bool requestDays = false}) async {
     if (showSpinner && mounted) {
       setState(() {
         _isLoading = true;
@@ -89,12 +96,14 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
 
     final favouriteIds = await widget.storageService.getFavouriteIds();
     if (!mounted) return;
+    if (requestDays && favouriteIds.isNotEmpty) widget.onRequestAllDays?.call();
     _index = widget.showIndex ?? ShowIndex(widget.archive);
     final episodes = _index.episodes.values
         .where((episode) => favouriteIds.contains(episode.id))
         .toList();
 
     setState(() {
+      _hasFavourites = favouriteIds.isNotEmpty;
       _allFavouriteEpisodes = episodes;
       if (_selectedShowFilter != null &&
           !episodes.any((e) => e.show == _selectedShowFilter)) {
@@ -184,6 +193,8 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final uniqueShows = _getUniqueShows();
+    final canRetry =
+        _hasFavourites && widget.hasMissingDays && !widget.isArchiveLoading;
 
     return Scaffold(
       appBar: AppBar(
@@ -207,9 +218,11 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
               (_allFavouriteEpisodes.isEmpty && widget.isArchiveLoading)
           ? const Center(child: CircularProgressIndicator())
           : _allFavouriteEpisodes.isEmpty
-              ? _buildEmptyState(theme)
+              ? _buildEmptyState(theme, canRetry)
               : Column(
                   children: [
+                    if (canRetry)
+                      ArchiveRetry(onRetry: widget.onRequestAllDays),
                     if (widget.isArchiveLoading)
                       const LinearProgressIndicator(minHeight: 2),
                     Container(
@@ -361,7 +374,10 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
     );
   }
 
-  Widget _buildEmptyState(ThemeData theme) {
+  Widget _buildEmptyState(ThemeData theme, bool canRetry) {
+    if (canRetry) {
+      return ArchiveRetry(onRetry: widget.onRequestAllDays, empty: true);
+    }
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 380),

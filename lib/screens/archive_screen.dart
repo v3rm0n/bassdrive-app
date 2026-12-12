@@ -8,6 +8,7 @@ import '../models/show_index.dart';
 import '../services/audio_player_service.dart';
 import '../services/storage_service.dart';
 import '../ui/theme/app_theme_tokens.dart';
+import '../widgets/archive_retry.dart';
 import '../widgets/episode_list_item.dart';
 import '../widgets/show_list_item.dart';
 import 'show_detail_screen.dart';
@@ -119,6 +120,11 @@ class _ArchiveScreenState extends State<ArchiveScreen>
       _tabController.addListener(_onTabChanged);
       _lastRequestedTabIndex = null;
       _scheduleActiveTabRequest();
+    } else if (oldWidget.onRequestAllDays == null &&
+        widget.onRequestAllDays != null &&
+        (_isSearching || _tabController.index == 0)) {
+      // A sync may have added follows while this tab was offstage.
+      _scheduleActiveTabRequest();
     } else if (oldWidget.generation != widget.generation ||
         (oldWidget.archive.isNotEmpty && widget.archive.isEmpty)) {
       _lastRequestedTabIndex = null;
@@ -187,7 +193,14 @@ class _ArchiveScreenState extends State<ArchiveScreen>
     });
   }
 
-  void _refreshFollowedShows() => setState(() {});
+  void _refreshFollowedShows() {
+    setState(() {});
+    if (_tabController.index == 0 && !_isSearching) _requestActiveTabData();
+  }
+
+  bool get _hasMissingDays =>
+      widget.loadingDays.isEmpty &&
+      widget.failedDays.any((day) => !widget.archive.containsKey(day));
 
   @override
   Widget build(BuildContext context) {
@@ -481,6 +494,9 @@ class _ArchiveScreenState extends State<ArchiveScreen>
     }
     final isLoadingMore = widget.loadingDays.isNotEmpty;
     if (shows.isEmpty) {
+      if (_hasMissingDays) {
+        return ArchiveRetry(onRetry: widget.onRequestAllDays, empty: true);
+      }
       if (isLoadingMore) {
         return const Center(
           child: SizedBox(
@@ -516,6 +532,7 @@ class _ArchiveScreenState extends State<ArchiveScreen>
     final latestEpisodes = episodes.values.toList()..sort(Episode.newestFirst);
     return Column(
       children: [
+        if (_hasMissingDays) ArchiveRetry(onRetry: widget.onRequestAllDays),
         if (isLoadingMore) const LinearProgressIndicator(minHeight: 2),
         Expanded(
           child: _withRefresh(
@@ -578,6 +595,9 @@ class _ArchiveScreenState extends State<ArchiveScreen>
       ..sort(Episode.newestFirst);
     final isLoadingMore = widget.loadingDays.isNotEmpty;
     if (shows.isEmpty && episodes.isEmpty) {
+      if (_hasMissingDays) {
+        return ArchiveRetry(onRetry: widget.onRequestAllDays, empty: true);
+      }
       if (isLoadingMore) {
         return const Center(
           child: SizedBox(
@@ -601,6 +621,7 @@ class _ArchiveScreenState extends State<ArchiveScreen>
 
     return Column(
       children: [
+        if (_hasMissingDays) ArchiveRetry(onRetry: widget.onRequestAllDays),
         if (isLoadingMore) const LinearProgressIndicator(minHeight: 2),
         Expanded(
           child: ListView.builder(

@@ -28,17 +28,17 @@ class Episode {
     return {'name': name, 'show': show, 'url': url, 'encodedUrl': encodedUrl};
   }
 
-  late final RegExpMatch? _dateMatch =
-      _datePattern.firstMatch(name) ?? _compactDate.firstMatch(name);
+  late final _stamp = _parseStamp(_compactDate.firstMatch(name)) ??
+      _parseStamp(_datePattern.firstMatch(name));
 
   late final String displayName = _computeDisplayName();
-  late final DateTime? date = _computeDate();
+  DateTime? get date => _stamp?.date;
   late final String title = _computeTitle();
   late final String? dateLabel = _computeDateLabel();
 
   String _computeDisplayName() {
-    final match = _dateMatch;
-    if (match != null && date != null) {
+    final match = _stamp?.match;
+    if (match != null) {
       final dateStr = '${match.group(1)}.${match.group(2)}.${match.group(3)}';
       final stripped = name.replaceFirst(match.group(0)!, '').trim();
       return stripped.isEmpty ? name : '$dateStr - $stripped';
@@ -46,8 +46,7 @@ class Episode {
     return name;
   }
 
-  DateTime? _computeDate() {
-    final match = _dateMatch;
+  static ({DateTime date, RegExpMatch match})? _parseStamp(RegExpMatch? match) {
     if (match != null) {
       final year = int.parse(match.group(1)!);
       final month = int.parse(match.group(2)!);
@@ -57,7 +56,7 @@ class Episode {
           parsed.year == year &&
           parsed.month == month &&
           parsed.day == day) {
-        return parsed;
+        return (date: parsed, match: match);
       }
     }
     return null;
@@ -65,8 +64,8 @@ class Episode {
 
   /// The episode name without its validated date stamp.
   String _computeTitle() {
-    final match = _dateMatch;
-    if (match == null || date == null) return name;
+    final match = _stamp?.match;
+    if (match == null) return name;
     final stripped = name.replaceFirst(match.group(0)!, '').trim();
     return stripped.isEmpty ? name : stripped;
   }
@@ -115,11 +114,14 @@ class Episode {
     return order == 0 ? newestFirst(a, b) : order;
   }
 
-  // Upgrade only the transport scheme, preserving the original encoded ID.
-  static String normalizeStreamUrl(String url) {
-    const prefix = 'http://archives.bassdrivearchive.com/';
-    return url.startsWith(prefix) ? 'https${url.substring(4)}' : url;
-  }
+  static final _archiveHttp = RegExp(
+    r'^http://archives\.bassdrivearchive\.com/',
+    caseSensitive: false,
+  );
+
+  // Keep the exact path and query escapes used by the original encoded ID.
+  static String normalizeStreamUrl(String url) =>
+      _archiveHttp.hasMatch(url) ? 'https${url.substring(4)}' : url;
 
   String get streamUrl => normalizeStreamUrl(encodedUrl);
   String get id => encodedUrl;
