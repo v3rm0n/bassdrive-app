@@ -12,6 +12,7 @@ import 'models/episode.dart';
 import 'models/listening_progress.dart';
 import 'models/show.dart';
 import 'services/api_service.dart';
+import 'services/archive_controller.dart';
 import 'services/audio_player_service.dart';
 import 'services/download_service.dart';
 import 'services/storage_service.dart';
@@ -113,18 +114,11 @@ class _HomeScreenState extends State<HomeScreen> {
   late final AudioPlayerService _playerService;
   late final StorageService _storageService;
   late final bool _ownsPlayerService;
-  late final DateTime Function() _now;
+  late final ArchiveController _archive;
+  ApiResponse? get _apiResponse => _archive.data;
 
   int _currentIndex = 0;
   final Set<int> _visitedTabs = {0};
-  ApiResponse? _apiResponse;
-  DateTime? _archiveFetchedAt;
-  bool _isLoading = true;
-  int _archiveRequestId = 0;
-  int _lastAppliedArchiveRequestId = 0;
-  final Set<String> _loadingArchiveDays = {};
-  final Set<String> _failedArchiveDays = {};
-  final Map<String, Future<void>> _inFlightDayRequests = {};
   Timer? _nowPlayingTimer;
   bool _fetchingNowPlaying = false;
 
@@ -142,7 +136,11 @@ class _HomeScreenState extends State<HomeScreen> {
     _playerService = widget.playerService ?? AudioPlayerService();
     _storageService = widget.storageService ?? StorageService();
     _ownsPlayerService = widget.playerService == null;
-    _now = widget.now ?? DateTime.now;
+    _archive = ArchiveController(
+      api: _apiService,
+      storage: _storageService,
+      now: widget.now ?? DateTime.now,
+    )..addListener(_onArchiveChanged);
 
     _lastIsPlaying = _playerService.isPlaying;
     _lastIsLive = _playerService.isLive;
@@ -151,7 +149,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _lastPlayerError = _playerService.error;
     _lastLiveNowPlaying = _playerService.liveNowPlaying;
 
-    _loadData();
+    unawaited(_archive.load());
     _playerService.addListener(_onPlayerStateChanged);
     FocusManager.instance.addEarlyKeyEventHandler(_handlePlaybackShortcut);
     unawaited(_restoreLastEpisode());
@@ -184,6 +182,7 @@ class _HomeScreenState extends State<HomeScreen> {
     FocusManager.instance.removeEarlyKeyEventHandler(_handlePlaybackShortcut);
     _progressTimer?.cancel();
     _nowPlayingTimer?.cancel();
+    _archive.dispose();
     _playerService.removeListener(_onPlayerStateChanged);
     if (_ownsPlayerService) {
       _playerService.dispose();
@@ -267,40 +266,36 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _loadData() async {
-    setState(() => _isLoading = _apiResponse == null);
+  String? _registeredLiveUrl;
+  bool _wasRefreshing = false;
 
-    final cachedEntry = await _storageService.getCachedArchiveEntry();
-    if (!mounted) return;
-    if (cachedEntry != null && _apiResponse == null) {
-      _archiveFetchedAt = cachedEntry.fetchedAt;
-      _playerService.setLiveStreamUrl(cachedEntry.response.live);
-      setState(() {
-        _apiResponse = cachedEntry.response;
-        _isLoading = false;
-      });
-      if (cachedEntry.isFresh(now: _now())) {
-        _startNowPlayingPolling();
-        return;
-      }
+  void _onArchiveChanged() {
+    final finished = _wasRefreshing && !_archive.isRefreshing;
+    _wasRefreshing = _archive.isRefreshing;
+    if (finished && _currentIndex == 2) {
+      unawaited(_maybeLoadFavouritesArchive());
     }
-
-    await _fetchArchive();
+    final live = _archive.data?.live;
+    if (live != null && live != _registeredLiveUrl) {
+      _registeredLiveUrl = live;
+      _playerService.setLiveStreamUrl(live);
+      _startNowPlayingPolling();
+    }
+    setState(() {});
   }
 
   Future<void> _refreshArchive({
     String? activeDay,
     bool loadAllDays = false,
   }) async {
-    final refreshed = await _fetchArchive(
-      showRefreshError: true,
-      forceRefresh: true,
-    );
-    if (!refreshed || !mounted) return;
-    if (loadAllDays) {
-      await _ensureAllArchiveDaysLoaded();
-    } else if (activeDay != null) {
-      await _ensureArchiveDayLoaded(activeDay);
+    await _archive.refresh(activeDay: activeDay, loadAllDays: loadAllDays);
+    if (!mounted) return;
+    if (_archive.refreshFailed && _archive.data != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not refresh archive. Showing saved copy.'),
+        ),
+      );
     }
   }
 
@@ -312,133 +307,12 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _persistArchiveCache(ApiResponse response, {DateTime? fetchedAt}) {
-    unawaited(
-      _storageService
-          .saveCachedArchive(response, fetchedAt: fetchedAt)
-          .catchError((Object error) {
-        debugPrint('Error saving archive cache: $error');
-      }),
-    );
-  }
-
-  Future<bool> _fetchArchive({
-    bool showRefreshError = false,
-    bool forceRefresh = false,
-  }) async {
-    // A slow startup fetch must not overwrite a successful pull-to-refresh.
-    final requestId = ++_archiveRequestId;
-    final previous = _apiResponse;
-    final ApiResponse fetched;
-    try {
-      fetched = await _apiService.fetchArchive();
-    } catch (_) {
-      if (!mounted || requestId != _archiveRequestId) return false;
-      if (_apiResponse == null) {
-        setState(() => _isLoading = false);
-      } else if (showRefreshError) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Could not refresh archive. Showing saved copy.'),
-          ),
-        );
-      }
-      return false;
-    }
-
-    if (!mounted || requestId < _lastAppliedArchiveRequestId) return false;
-    _lastAppliedArchiveRequestId = requestId;
-
-    // Preserve cached archive days when the server manifest has not changed.
-    final sameVersion = !forceRefresh &&
-        previous != null &&
-        fetched.archive.isEmpty &&
-        previous.archive.isNotEmpty &&
-        fetched.updated != null &&
-        fetched.updated == previous.updated;
-
-    final nextResponse =
-        sameVersion ? fetched.withArchiveDays(previous.archive) : fetched;
-    final fetchedAt = _now().toUtc();
-    _archiveFetchedAt = fetchedAt;
-
-    if (!sameVersion) {
-      _loadingArchiveDays.clear();
-      _failedArchiveDays.clear();
-      _inFlightDayRequests.clear();
-    }
-
-    _playerService.setLiveStreamUrl(nextResponse.live);
-    setState(() {
-      _apiResponse = nextResponse;
-      _isLoading = false;
-    });
-    _persistArchiveCache(nextResponse, fetchedAt: fetchedAt);
-    _startNowPlayingPolling();
-    if (_currentIndex == 2) {
-      unawaited(_maybeLoadFavouritesArchive());
-    }
-    return true;
-  }
-
-  Future<void> _ensureArchiveDayLoaded(String day) {
-    final data = _apiResponse;
-    if (data == null || data.isDayLoaded(day)) return Future.value();
-    final url = data.archiveDayUrls[day];
-    if (url == null) return Future.value();
-
-    final existing = _inFlightDayRequests[day];
-    if (existing != null) return existing;
-
-    final requestId = _lastAppliedArchiveRequestId;
-    final future = _fetchArchiveDay(day, url, requestId);
-    _inFlightDayRequests[day] = future;
-    return future;
-  }
-
-  Future<void> _fetchArchiveDay(String day, String url, int requestId) async {
-    setState(() {
-      _failedArchiveDays.remove(day);
-      _loadingArchiveDays.add(day);
-    });
-
-    try {
-      final archiveDay = await _apiService.fetchArchiveDay(day, url);
-      if (!mounted || requestId != _lastAppliedArchiveRequestId) return;
-      final current = _apiResponse;
-      if (current == null) return;
-      final updated = current.withArchiveDays({day: archiveDay});
-      setState(() {
-        _apiResponse = updated;
-        _loadingArchiveDays.remove(day);
-        _failedArchiveDays.remove(day);
-      });
-      _persistArchiveCache(updated, fetchedAt: _archiveFetchedAt);
-    } catch (_) {
-      if (!mounted || requestId != _lastAppliedArchiveRequestId) return;
-      setState(() {
-        _loadingArchiveDays.remove(day);
-        _failedArchiveDays.add(day);
-      });
-    } finally {
-      _inFlightDayRequests.remove(day);
-    }
-  }
-
-  Future<void> _ensureAllArchiveDaysLoaded() async {
-    final data = _apiResponse;
-    if (data == null || data.hasAllArchiveDays) return;
-    await Future.wait([
-      for (final day in data.unloadedDays) _ensureArchiveDayLoaded(day),
-    ]);
-  }
-
   Future<void> _maybeLoadFavouritesArchive() async {
     final data = _apiResponse;
     if (data == null || data.hasAllArchiveDays) return;
     final favourites = await _storageService.getFavouriteIds();
     if (!mounted || favourites.isEmpty) return;
-    await _ensureAllArchiveDaysLoaded();
+    await _archive.ensureAllDaysLoaded();
   }
 
   Future<void> _refreshNowPlaying() async {
@@ -554,7 +428,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _archiveStatus(BuildContext context) {
     final theme = Theme.of(context);
 
-    if (_isLoading) {
+    if (_archive.isLoading) {
       return _StatusScaffold(
         children: [
           const SizedBox(
@@ -600,7 +474,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         const SizedBox(height: AppSpacing.lg),
         ElevatedButton.icon(
-          onPressed: _loadData,
+          onPressed: _archive.load,
           icon: const Icon(Icons.refresh),
           label: const Text('Try again'),
         ),
@@ -644,13 +518,13 @@ class _HomeScreenState extends State<HomeScreen> {
               : ArchiveScreen(
                   archive: data.archive,
                   availableDays: data.days,
-                  loadingDays: Set.unmodifiable(_loadingArchiveDays),
-                  failedDays: Set.unmodifiable(_failedArchiveDays),
+                  loadingDays: _archive.loadingDays,
+                  failedDays: _archive.failedDays,
                   playerService: _playerService,
                   storageService: _storageService,
                   onPlayEpisode: _navigateToPlayer,
-                  onRequestDay: _ensureArchiveDayLoaded,
-                  onRequestAllDays: _ensureAllArchiveDaysLoaded,
+                  onRequestDay: _archive.ensureDayLoaded,
+                  onRequestAllDays: _archive.ensureAllDaysLoaded,
                   onRefresh: _refreshArchive,
                 ),
         ),
@@ -661,7 +535,7 @@ class _HomeScreenState extends State<HomeScreen> {
               : FavouritesScreen(
                   archive: data.archive,
                   isArchiveLoading:
-                      !data.hasAllArchiveDays && _loadingArchiveDays.isNotEmpty,
+                      !data.hasAllArchiveDays && _archive.loadingDays.isNotEmpty,
                   playerService: _playerService,
                   storageService: _storageService,
                   onPlayEpisode: _navigateToPlayer,
