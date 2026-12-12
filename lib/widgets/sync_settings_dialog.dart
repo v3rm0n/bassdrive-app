@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:flutter/services.dart';
 
 import '../services/sync/app_sync_service.dart';
@@ -16,6 +19,27 @@ class SyncSettingsDialog extends StatefulWidget {
 class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
   final _words = TextEditingController();
   String? _error;
+  bool _reveal = false;
+
+  Future<void> _scan() async {
+    var scanned = false;
+    final code = await showDialog<String>(
+        context: context,
+        builder: (context) => AlertDialog(
+            title: const Text('Scan recovery code'),
+            content: SizedBox(
+              width: 280,
+              height: 280,
+              child: MobileScanner(onDetect: (capture) {
+                final code = capture.barcodes.firstOrNull?.rawValue;
+                if (!scanned && code != null && context.mounted) {
+                  scanned = true;
+                  Navigator.pop(context, code);
+                }
+              }),
+            )));
+    if (mounted && code != null) await _perform(() => _sync.restore(code));
+  }
 
   AppSyncService get _sync => widget.service;
 
@@ -59,12 +83,19 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (phrase == null) ...[
+                if (_sync.locked) ...[
+                  const Text(
+                      'Unlock your device keyring and try again. Disconnecting discards pending uploads. Keep a copy of your recovery code.'),
+                  TextButton(
+                      onPressed: busy ? null : () => _perform(_sync.unlock),
+                      child: const Text('Retry keyring')),
+                ] else if (phrase == null) ...[
                   const Text(
                       'Sync favourites, followed shows, and listening progress.'),
                   const SizedBox(height: 16),
                   TextField(
                     controller: _words,
+                    obscureText: true,
                     enabled: !busy,
                     autocorrect: false,
                     enableSuggestions: false,
@@ -72,29 +103,53 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
                     onSubmitted: (_) =>
                         _perform(() => _sync.restore(_words.text)),
                     decoration: const InputDecoration(
-                        labelText: 'Your three sync words'),
+                        labelText: 'Recovery code or legacy words'),
                   ),
+                  if (!kIsWeb &&
+                      [TargetPlatform.iOS, TargetPlatform.android]
+                          .contains(defaultTargetPlatform))
+                    TextButton.icon(
+                        onPressed: busy ? null : _scan,
+                        icon: const Icon(Icons.qr_code_scanner),
+                        label: const Text('Scan QR code')),
                 ] else ...[
+                  if (!phrase.startsWith('bd2-')) ...[
+                    const Text(
+                        'Upgrade this device after syncing all devices. This creates a separate library. Other devices must disconnect and pair again.'),
+                    TextButton(
+                        onPressed: busy ? null : () => _perform(_sync.upgrade),
+                        child: const Text('Upgrade three-word library')),
+                  ],
                   const Text(
-                      'Save these words and enter them on your other devices.'),
-                  const SizedBox(height: 12),
-                  SelectableText(phrase,
-                      style: Theme.of(context).textTheme.titleLarge),
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: TextButton.icon(
-                      onPressed: () async {
-                        await Clipboard.setData(ClipboardData(text: phrase));
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Sync words copied')),
-                          );
-                        }
-                      },
-                      icon: const Icon(Icons.copy),
-                      label: const Text('Copy words'),
+                      'Anyone with your code can read and change your library. Keep a private backup.'),
+                  TextButton(
+                      onPressed: () => setState(() => _reveal = !_reveal),
+                      child: Text(_reveal ? 'Hide code' : 'Show pairing code')),
+                  if (_reveal) ...[
+                    Center(
+                        child: QrImageView(
+                            data: phrase,
+                            size: 200,
+                            backgroundColor: Colors.white)),
+                    SelectableText(phrase,
+                        style: Theme.of(context).textTheme.titleLarge),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton.icon(
+                        onPressed: () async {
+                          await Clipboard.setData(ClipboardData(text: phrase));
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                  content: Text('Recovery code copied')),
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.copy),
+                        label: const Text('Copy code'),
+                      ),
                     ),
-                  ),
+                  ],
                   if (_sync.status case final status?) Text(status),
                 ],
                 if (busy) ...[
@@ -114,10 +169,10 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
                 onPressed: () => Navigator.pop(context),
                 child: const Text('Close'),
               ),
-              if (phrase == null) ...[
+              if (phrase == null && !_sync.locked) ...[
                 TextButton(
                   onPressed: busy ? null : () => _perform(_sync.create),
-                  child: const Text('Generate words'),
+                  child: const Text('Create library'),
                 ),
                 FilledButton(
                   onPressed: busy
@@ -131,7 +186,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
                   child: const Text('Disconnect device'),
                 ),
                 FilledButton(
-                  onPressed: busy ? null : _sync.syncNow,
+                  onPressed: busy || _sync.locked ? null : _sync.syncNow,
                   child: const Text('Sync now'),
                 ),
               ],

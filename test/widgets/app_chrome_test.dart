@@ -35,6 +35,38 @@ void main() {
     await StorageService().initialize();
   });
 
+  testWidgets(
+      'save a live moment, add a note and delete it without interrupting playback',
+      (tester) async {
+    final player = _FakeAudioPlayerService()
+      ..isLive = true
+      ..playbackState = PlayerState.playing;
+    final data = _archiveResponse({'Monday': 'Saved show'});
+    await tester.pumpWidget(
+        _archiveTestApp(_RefreshApiService(data, data), player: player));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byTooltip('Save moment'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Moment saved'), findsOneWidget);
+    await tester.tap(find.text('Add note'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(find.byType(TextFormField), 'Great track');
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byTooltip('Saved moments'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Great track'), findsOneWidget);
+    await tester.tap(find.byTooltip('Delete moment'));
+    await tester.pump();
+    expect(StorageService().moments, isEmpty);
+    expect(player.episodeStarts, 0);
+    expect(player.playPauseCalls, 0);
+  });
+
   testWidgets('desktop playback keys work outside search and modifier chords',
       (tester) async {
     PlatformUtils.debugIsDesktopOverride = true;
@@ -596,6 +628,19 @@ void main() {
     await tester.tap(find.text('Archive'));
     await tester.pumpAndSettle();
     expect(find.text('Fresh Monday'), findsOneWidget);
+  });
+
+  testWidgets('Friday launch requests Friday first', (tester) async {
+    final friday = DateTime.utc(2026, 12, 4);
+    final api = _V2ProgressiveApiService(updated: friday, days: {
+      for (final day in ['Monday', 'Friday'])
+        day: ArchiveDay(day: day, shows: []),
+    });
+    await tester.pumpWidget(_archiveTestApp(api, now: friday));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    expect(api.dayFetchCalls, ['Friday']);
   });
 
   testWidgets('v2 API loads Radio first, fetches days on demand and retries', (
@@ -1502,12 +1547,14 @@ void main() {
   });
 }
 
-Widget _archiveTestApp(ApiService api, {AudioPlayerService? player}) =>
+Widget _archiveTestApp(ApiService api,
+        {AudioPlayerService? player, DateTime? now}) =>
     MaterialApp(
       theme: AppTheme.darkTheme,
       home: HomeScreen(
         apiService: api,
         playerService: player ?? _FakeAudioPlayerService(),
+        now: () => now ?? DateTime.utc(2026, 12, 3),
         storageService: StorageService(),
       ),
     );
@@ -1770,7 +1817,7 @@ class _FakeAudioPlayerService extends ChangeNotifier with FakePlayerQueue {
   bool get hasError => false;
 
   @override
-  bool get isPlaying => false;
+  bool get isPlaying => playbackState == PlayerState.playing;
 
   @override
   bool get isLoading => isReconnecting;

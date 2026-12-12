@@ -16,6 +16,7 @@ class ArchiveScreen extends StatefulWidget {
   final Map<String, ArchiveDay> archive;
   final ShowIndex? showIndex;
   final List<String>? availableDays;
+  final DateTime Function() now;
   final int generation;
   final ValueChanged<Show>? onOpenShow;
   final Set<String> loadingDays;
@@ -31,6 +32,7 @@ class ArchiveScreen extends StatefulWidget {
     required this.archive,
     this.showIndex,
     this.availableDays,
+    this.now = DateTime.now,
     this.generation = 0,
     this.onOpenShow,
     this.loadingDays = const {},
@@ -156,7 +158,7 @@ class _ArchiveScreenState extends State<ArchiveScreen>
   }
 
   TabController _createTabController(List<String> days, {int? selectedIndex}) {
-    final today = _weekdays[DateTime.now().weekday - 1];
+    final today = _weekdays[widget.now().weekday - 1];
     final todayIndex = days.indexOf(today);
     final defaultIndex =
         days.isEmpty ? 0 : (todayIndex < 0 ? 1 : todayIndex + 1);

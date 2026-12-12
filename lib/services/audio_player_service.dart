@@ -4,10 +4,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart' hide PlayerState;
 import '../models/episode.dart';
+import '../models/listening_progress.dart';
 import '../models/show_index.dart';
 import '../services/storage_service.dart';
 import '../services/download_service.dart';
 import '../services/local_file_store.dart';
+import 'car_library.dart';
 import 'playback/listening_time_tracker.dart';
 import 'playback/playback_queue.dart';
 import 'playback/sleep_timer.dart';
@@ -318,6 +320,8 @@ class AudioPlayerService extends ChangeNotifier {
   Episode? get currentEpisode => _currentEpisode;
   bool get isLive => _isLive;
   bool get isReconnecting => _isReconnecting;
+  late final carLibrary =
+      CarLibrary(_storageService, _downloadService, () => showIndex);
   AudioHandler get mediaHandler => _mediaHandler;
 
   List<Episode> get queue => _queue.items;
@@ -516,10 +520,32 @@ class AudioPlayerService extends ChangeNotifier {
         episode: episode, startPosition: startPosition);
   }
 
+  Future<void> _saveOutgoing() async {
+    final outgoing = _currentEpisode;
+    if (outgoing != null &&
+        !_isEpisodeRestored &&
+        _position > Duration.zero &&
+        _state == PlayerState.playing) {
+      try {
+        await _storageService.saveProgress(ListeningProgress(
+          episodeId: outgoing.id,
+          episodeName: outgoing.displayName,
+          showName: outgoing.show,
+          position: _position,
+          duration: _duration > Duration.zero ? _duration : null,
+          lastPlayed: _now(),
+        ));
+      } catch (_) {
+        debugPrint('Could not save outgoing playback progress');
+      }
+    }
+  }
+
   Future<void> _loadSource(String url,
       {Episode? episode,
       Duration? startPosition,
       bool releasePreviousSource = false}) async {
+    if (_currentEpisode?.id != episode?.id) unawaited(_saveOutgoing());
     final shouldStopPrevious = releasePreviousSource ||
         _player.playing ||
         (_player.audioSource != null &&
@@ -595,7 +621,17 @@ class AudioPlayerService extends ChangeNotifier {
         initialPosition: seekAfterLoad ? null : startPosition,
       );
       if (request != _request) return;
-      if (seekAfterLoad) {
+      final length = _player.duration;
+      if (startPosition != null &&
+          length != null &&
+          length > Duration.zero &&
+          startPosition >= length) {
+        startPosition = length > const Duration(seconds: 1)
+            ? length - const Duration(seconds: 1)
+            : Duration.zero;
+        await _player.seek(startPosition);
+        if (request != _request) return;
+      } else if (seekAfterLoad) {
         try {
           await _player.seek(startPosition);
         } catch (seekError) {
@@ -767,6 +803,7 @@ class AudioPlayerService extends ChangeNotifier {
   }
 
   Future<void> stop() async {
+    unawaited(_saveOutgoing());
     final request = ++_request;
     _stopWebPositionTicker();
     _queue.setShow(null);
@@ -822,6 +859,44 @@ class _PlayerMediaHandler extends BaseAudioHandler with SeekHandler {
   _PlayerMediaHandler(this._service);
 
   final AudioPlayerService _service;
+
+  @override
+  Future<List<MediaItem>> getChildren(String parentMediaId,
+          [Map<String, dynamic>? options]) =>
+      _service.carLibrary.browse(parentMediaId);
+
+  @override
+  Future<MediaItem?> getMediaItem(String mediaId) async {
+    if (mediaId == CarLibrary.live) return _service._liveMediaItem();
+    final episode = await _service.carLibrary.resolve(mediaId);
+    return episode == null ? null : _service.carLibrary.item(episode);
+  }
+
+  @override
+  Future<void> playFromMediaId(String mediaId,
+      [Map<String, dynamic>? extras]) async {
+    final library = _service.carLibrary;
+    final request = _service._request;
+    if (mediaId == CarLibrary.live) {
+      if (_service._liveStreamUrl == null) await library.prepare?.call(false);
+      if (request != _service._request) return;
+      final url = _service._liveStreamUrl;
+      if (url != null) {
+        await _service.playLiveStream(url);
+        if (!_service.hasError) return;
+      }
+    } else {
+      final episode = await library.resolve(mediaId);
+      if (request != _service._request) return;
+      if (episode != null) {
+        await _service.playEpisode(episode);
+        if (!_service.hasError) return;
+      }
+    }
+    updateLivePlayback(AudioProcessingState.error,
+        errorMessage:
+            'Playback unavailable. Check your connection and try again.');
+  }
 
   // audio_service forwards these updates to the OS independently of the source.
   void publish(MediaItem? item) {

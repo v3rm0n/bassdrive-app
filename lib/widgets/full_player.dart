@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../models/episode.dart';
+import '../models/live_moment.dart';
+import 'live_moments.dart';
 import '../models/scheduled_show.dart';
 import '../models/show.dart';
 import '../models/show_index.dart';
@@ -101,6 +103,51 @@ class _FullPlayerState extends State<FullPlayer> {
     final fav = await widget.storageService.isFavourite(episode.id);
     if (mounted) {
       setState(() => _isFavourite = fav);
+    }
+  }
+
+  Future<void> _saveMoment() async {
+    final moment = LiveMoment.capture(
+        DateTime.now(),
+        widget.playerService.liveNowPlaying ?? widget.nowPlaying,
+        widget.schedule);
+    final storage = widget.storageService;
+    try {
+      await storage.saveMoment(moment);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Could not save moment')));
+      }
+      return;
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+          content: const Text('Moment saved'),
+          action: SnackBarAction(
+              label: 'Add note',
+              onPressed: () {
+                if (mounted) editNote(context, storage, moment);
+              })));
+  }
+
+  Future<void> _openMoments() async {
+    final closed = widget.onScheduleClosed;
+    final storage = widget.storageService;
+    final player = widget.playerService;
+    final index = widget.showIndex;
+    if (index == null) return;
+    widget.onScheduleOpened?.call();
+    try {
+      await Navigator.push<void>(
+          context,
+          MaterialPageRoute(
+              builder: (_) =>
+                  LiveMoments(storage: storage, player: player, index: index)));
+    } finally {
+      closed?.call();
     }
   }
 
@@ -493,6 +540,17 @@ class _FullPlayerState extends State<FullPlayer> {
       child: Wrap(
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
+          if (widget.playerService.isLive && widget.playerService.isPlaying)
+            IconButton(
+                tooltip: 'Save moment',
+                icon: const Icon(Icons.bookmark_add_outlined),
+                onPressed: _saveMoment),
+          if (widget.showIndex != null &&
+              (!isArchive || widget.storageService.hasMoments))
+            IconButton(
+                tooltip: 'Saved moments',
+                icon: const Icon(Icons.bookmarks_outlined),
+                onPressed: _openMoments),
           _buildSleepTimerButton(context),
           IconButton(
             tooltip: 'Up Next',

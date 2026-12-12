@@ -26,7 +26,6 @@ class StoredSyncState {
   final Map<String, Set<String>> pending;
 
   Map<String, dynamic> toJson() => {
-        'phrase': phrase,
         'device': device,
         'records': records.values.map((record) => record.toJson()).toList(),
         'pending': pending.map((key, relays) => MapEntry(key, relays.toList())),
@@ -38,17 +37,96 @@ extension StorageSync on StorageService {
 
   StoredSyncState? get syncState => _storedSyncState;
 
-  StoredSyncState? _readSyncState() {
+  static const _vault = FlutterSecureStorage(
+    iOptions: IOSOptions(
+        accessibility: KeychainAccessibility.first_unlock_this_device),
+  );
+  String _secretKey(String device) => 'bassdrive.sync.$device';
+
+  Future<void> _deleteSyncSecret() async {
+    final device = syncState?.device;
+    if (device != null) await _vault.delete(key: _secretKey(device));
+  }
+
+  Future<StoredSyncState?> _readSyncState() async {
+    final stored = _prefs!.getString(StorageService._syncKey);
+    if (stored == null) return null;
     try {
-      final stored = _prefs!.getString(StorageService._syncKey);
-      if (stored == null) return null;
-      return StoredSyncState.fromJson(
-          jsonDecode(stored) as Map<String, dynamic>);
+      final json = jsonDecode(stored) as Map<String, dynamic>;
+      final device = json['device'] as String;
+      final legacy = json.containsKey('phrase');
+      if (!legacy) {
+        // Even when the keyring is locked, keep recording offline edits.
+        try {
+          json['phrase'] = await _vault.read(key: _secretKey(device)) ?? '';
+        } catch (_) {
+          json['phrase'] = '';
+        }
+      }
+      final state = StoredSyncState.fromJson(json);
+      if (legacy) {
+        await _vault.write(key: _secretKey(device), value: state.phrase);
+        await _saveSyncState(state);
+      }
+      for (final key in _prefs!
+          .getKeys()
+          .where((k) => k.startsWith('${StorageService._progressKey}.'))) {
+        try {
+          final value =
+              jsonDecode(_prefs!.getString(key)!) as Map<String, dynamic>;
+          if (value.remove('syncDevice') != device) continue;
+          final at = value.remove('syncAt') as int;
+          final progress = ListeningProgress.fromJson(value);
+          final record = SyncRecord(
+              SyncField.progress, progress.episodeId, value, at, device);
+          final old = state.records[record.key];
+          if (old == null || record.isNewerThan(old)) {
+            state.records[record.key] = record;
+            state.pending[record.key] = {};
+          }
+        } catch (_) {
+          // A malformed checkpoint must not hide other pending edits.
+        }
+      }
+      _dropResetProgress(state);
+      return state;
     } catch (_) {
-      // A damaged sync link must not prevent the app from opening.
+      // Keep the original snapshot if the secure store is locked.
       return null;
     }
   }
+
+  Future<void> unlockSync() => _queueAppStateWrite(() async {
+        final current = syncState;
+        if (current == null || current.phrase.isNotEmpty) return;
+        final secret = await _vault.read(key: _secretKey(current.device));
+        if (secret == null || secret.isEmpty) {
+          throw StateError('Recovery code unavailable');
+        }
+        _storedSyncState = StoredSyncState(
+            secret, current.device, current.records, current.pending);
+        _syncChanges.value++;
+      });
+
+  Future<void> _installLink(StoredSyncState state) async {
+    final key = _secretKey(state.device);
+    await _vault.write(key: key, value: state.phrase);
+    try {
+      await _saveSyncState(state, notify: true);
+    } catch (_) {
+      await _vault.delete(key: key);
+      rethrow;
+    }
+  }
+
+  Future<void> rotateSyncSecret(String phrase) => _queueAppStateWrite(() async {
+        final old = syncState!;
+        final records = Map.of(old.records);
+        final next = StoredSyncState(phrase, newSyncDeviceId(), records,
+            {for (final key in records.keys) key: <String>{}});
+        await _installLink(next);
+        await _vault.delete(key: _secretKey(old.device));
+      });
 
   Future<void> _saveSyncState(StoredSyncState state,
       {bool notify = false}) async {
@@ -65,7 +143,9 @@ extension StorageSync on StorageService {
   Future<void> linkSync(String phrase, List<SyncRecord> remote) =>
       _queueAppStateWrite(() async {
         if (_prefs == null) await initialize();
-        if (syncState != null) throw StateError('Sync is already linked');
+        if (_prefs!.containsKey(StorageService._syncKey)) {
+          throw StateError('Sync is already linked or locked');
+        }
         final state = StoredSyncState(phrase, newSyncDeviceId(), {}, {});
         final imported = _mergeRecords(state, remote);
         void seed(SyncField field, String id, Object value) {
@@ -105,11 +185,12 @@ extension StorageSync on StorageService {
           for (final record in imported)
             if (identical(state.records[record.key], record)) record,
         ]);
-        await _saveSyncState(state, notify: true);
+        await _installLink(state);
       });
 
   Future<void> unlinkSync() => _queueAppStateWrite(() async {
         if (_prefs == null) await initialize();
+        await _deleteSyncSecret();
         if (!await _prefs!.remove(StorageService._syncKey)) {
           throw StateError('Could not disconnect sync');
         }
@@ -140,6 +221,14 @@ extension StorageSync on StorageService {
     String id,
     Object? value,
   ) {
+    final record = _localRecord(state, field, id, value);
+    state.records[record.key] = record;
+    state.pending[record.key] = {};
+    if (field == SyncField.progressReset) _dropResetProgress(state);
+  }
+
+  SyncRecord _localRecord(
+      StoredSyncState state, SyncField field, String id, Object? value) {
     final key = '${field.name}:$id';
     final previous = state.records[key];
     var time = DateTime.now().millisecondsSinceEpoch;
@@ -162,9 +251,7 @@ extension StorageSync on StorageService {
           : previous.changedAt + 1;
       if (minimum > time) time = minimum;
     }
-    state.records[key] = SyncRecord(field, id, value, time, state.device);
-    state.pending[key] = {};
-    if (field == SyncField.progressReset) _dropResetProgress(state);
+    return SyncRecord(field, id, value, time, state.device);
   }
 
   bool _isListeningField(SyncField field) =>

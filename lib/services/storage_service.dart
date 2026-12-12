@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/api_response.dart';
 import '../models/episode.dart';
 import '../models/listening_progress.dart';
+import '../models/live_moment.dart';
 import 'download_service.dart';
 import 'sync/nostr_sync_codec.dart';
 import 'sync/sync_record.dart';
@@ -88,7 +90,7 @@ class StorageService {
 
   Future<void> initialize() async {
     _prefs = await SharedPreferences.getInstance();
-    _storedSyncState = _readSyncState();
+    _storedSyncState = await _readSyncState();
     final savedVolume = _prefs!.get(_playbackVolumeKey);
     _playbackVolume = savedVolume is double ? savedVolume.clamp(0.0, 1.0) : 1.0;
     _favouritesCache = (_prefs!.getStringList(_favouritesKey) ?? []).toSet();
@@ -250,14 +252,55 @@ class StorageService {
     return cache.contains(episodeId);
   }
 
+  bool get hasMoments =>
+      _prefs?.getStringList('live_moments')?.isNotEmpty ?? false;
+
+  List<LiveMoment> get moments => [
+        for (final value
+            in _prefs?.getStringList('live_moments') ?? const <String>[])
+          LiveMoment.fromJson(jsonDecode(value)),
+      ];
+
+  Future<void> saveMoment(LiveMoment moment, {bool delete = false}) =>
+      _queueAppStateWrite(() async {
+        if (_prefs == null) await initialize();
+        final updated = moments..removeWhere((m) => m.time == moment.time);
+        if (!delete) updated.add(moment);
+        updated.sort((a, b) => b.time.compareTo(a.time));
+        if (!await _prefs!.setStringList('live_moments',
+            updated.map((m) => jsonEncode(m.toJson())).toList())) {
+          throw StateError('Could not save moment');
+        }
+      });
+
+  Future<void> finishProgressWrites() => _queueAppStateWrite(() async {});
+
   Future<void> saveProgress(ListeningProgress progress) =>
       _queueAppStateWrite(() async {
         if (_prefs == null) await initialize();
 
         final key = '$_progressKey.${progress.episodeId}';
-        await _prefs!.setString(key, jsonEncode(progress.toJson()));
-        await _rememberSyncChange(
-            SyncField.progress, progress.episodeId, progress.toJson());
+        final value = progress.toJson();
+        final state = syncState;
+        // The local checkpoint doubles as a durable journal until the next
+        // snapshot. Do not copy or encode the entire library on each tick.
+        final record = state == null
+            ? null
+            : _localRecord(
+                state, SyncField.progress, progress.episodeId, value);
+        if (!await _prefs!.setString(
+            key,
+            jsonEncode({
+              ...value,
+              if (record != null) 'syncDevice': record.device,
+              if (record != null) 'syncAt': record.changedAt,
+            }))) {
+          throw StateError('Could not save listening progress');
+        }
+        if (state != null && record != null) {
+          state.records[record.key] = record;
+          state.pending[record.key] = {};
+        }
         _progressVersion.value++;
       });
 
@@ -412,6 +455,7 @@ class StorageService {
     return _queueAppStateWrite(() async {
       if (_prefs == null) await initialize();
 
+      await _deleteSyncSecret();
       _favouritesCache?.clear();
       _completedCache?.clear();
       // Never clear and restore the index. Concurrent downloads and queued
