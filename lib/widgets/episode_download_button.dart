@@ -10,11 +10,13 @@ class EpisodeDownloadButton extends StatefulWidget {
     required this.episode,
     required this.service,
     required this.idleColor,
+    this.showLabel = false,
   });
 
   final Episode episode;
   final DownloadService service;
   final Color idleColor;
+  final bool showLabel;
 
   @override
   State<EpisodeDownloadButton> createState() => _EpisodeDownloadButtonState();
@@ -81,6 +83,19 @@ class _EpisodeDownloadButtonState extends State<EpisodeDownloadButton> {
   Widget build(BuildContext context) {
     switch (_shown.status) {
       case DownloadStatus.notDownloaded:
+        if (widget.showLabel) {
+          return Tooltip(
+            message: 'Download episode',
+            child: TextButton.icon(
+              style: TextButton.styleFrom(
+                  foregroundColor: widget.idleColor,
+                  padding: const EdgeInsets.symmetric(horizontal: 4)),
+              icon: const Icon(Icons.download_outlined),
+              label: const Text('Download'),
+              onPressed: download,
+            ),
+          );
+        }
         return IconButton(
           icon: const Icon(Icons.download_outlined),
           tooltip: 'Download episode',

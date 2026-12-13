@@ -7,7 +7,7 @@ A cross-platform application for listening to Bassdrive Internet radio (24/7 Dru
 
 ## Downloads
 
-[![Web PWA](https://img.shields.io/badge/Web_PWA-15111F?style=for-the-badge&logo=googlechrome&logoColor=white)](https://radio.maido.io/)
+[![Web PWA](https://img.shields.io/badge/Web_PWA-151413?style=for-the-badge&logo=googlechrome&logoColor=white)](https://radio.maido.io/)
 [![Android APK](https://img.shields.io/badge/Android-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/v3rm0n/bassdrive-app/releases/latest/download/app-release.apk)
 [![macOS DMG](https://img.shields.io/badge/macOS-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/v3rm0n/bassdrive-app/releases/latest/download/Bassdrive-Radio-macOS.dmg)
 [![Windows Installer](https://img.shields.io/badge/Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/v3rm0n/bassdrive-app/releases/latest/download/Bassdrive-Radio-Windows-Setup.exe)
@@ -34,9 +34,9 @@ brew install --cask v3rm0n/tap/bassdrive-radio
 
 ## Features
 
-- **24/7 Live Radio**: Stream Bassdrive's round-the-clock Drum & Bass radio feed with live show metadata and a beat-reactive speaker cone
+- **24/7 Live Radio**: Stream Bassdrive's round-the-clock Drum & Bass radio feed with a show poster, local broadcast times and a beat-reactive wordmark
 - **Broadcast Schedule**: See what is on air now and up next in your local time, browse upcoming days, jump into matched show archives, and spot followed shows at a glance
-- **Weekly Archive**: Browse archived shows grouped by day (Monday–Sunday), follow shows for a **Following** feed, and search across all shows and episodes
+- **Weekly Archive**: Browse by weekday or **Following**, or open [**Latest**](screenshots/LATEST.PNG) for new sets across the week. Tap a show to browse it, or use its play button to start the newest set without leaving the list
 - **Show Pages**: Explore show archives with a quick **Play latest** action, date-stamped episode rows, air-date metadata, and episode search
 - **Mini Player**: Control active live or archive playback while browsing Archive, Favourites, or Downloads
 - **Progress & History Tracking**: Automatically saves your playback position every 5 seconds, resumes where you left off, and marks completed episodes
@@ -44,11 +44,11 @@ brew install --cask v3rm0n/tap/bassdrive-radio
 - **Offline Downloads**: Automatically caches played episodes for offline listening, with manual download support and a 2.0 GB storage limit
 - **Listening Stats**: Track total listening time and split between live radio and archived shows, plus top shows and completion counts
 - **Background Playback**: Continue listening with native lock-screen and media notification controls
-- **Adaptive Cross-Platform Design**: Bundled offline typography (`Big Shoulders` + `Instrument Sans`), mobile bottom navigation, and a desktop sidebar layout
+- **Adaptive Cross-Platform Design**: Bundled offline typography (`Big Shoulders` + `Instrument Sans`), mobile bottom navigation, and a full player beside your library on wide desktop windows
 
 ### Saved moments
 
-Tap **Save moment** during live playback. Add a note from the confirmation or return to **Saved moments** later. Bassdrive keeps the time, title and available schedule details on this device. It records no audio. Opening the list loads available archive days and checks the show and UTC broadcast start date. Choose a recording manually when the show is missing or several sets match. Playback starts ten seconds before the estimated point. Use the ten-second controls to adjust for edits or delay.
+Tap **Save moment** during live playback. Open **Player options** (•••) for saved moments, the sleep timer, sharing and Settings. Add a note from the confirmation or return to **Saved moments** later. Bassdrive keeps the time, title and available schedule details on this device. It records no audio. Opening the list loads available archive days and checks the show and UTC broadcast start date. Choose a recording manually when the show is missing or several sets match. Playback starts ten seconds before the estimated point. Use the ten-second controls to adjust for edits or delay.
 
 ### Sync across devices
 

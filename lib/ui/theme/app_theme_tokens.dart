@@ -1,31 +1,30 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-/// Palette: a dark club room ("sub"), the DJ booth surfaces, an amp-yellow
-/// signal used for every action, and an on-air red reserved for live state.
+/// Shortwave uses warm charcoal, paper white and a yellow transport.
 class AppColors {
-  static const Color signal = Color(0xFFFFD447);
+  static const Color signal = Color(0xFFFFCE48);
   static const Color signalPressed = Color(0xFFE6BC2E);
-  static const Color signalGlow = Color(0x40FFD447);
-  static const Color signalSurface = Color(0x1FFFD447);
+  static const Color signalGlow = Color(0x40FFCE48);
+  static const Color signalSurface = Color(0x1FFFCE48);
   static const Color onSignal = Color(0xFF1A1405);
 
-  static const Color onAir = Color(0xFFFF4F5E);
-  static const Color onAirGlow = Color(0x40FF4F5E);
-  static const Color onAirSurface = Color(0x22FF4F5E);
+  static const Color onAir = Color(0xFFFF654E);
+  static const Color onAirGlow = Color(0x40FF654E);
+  static const Color onAirSurface = Color(0x22FF654E);
 
-  static const Color backgroundDeep = Color(0xFF100D18);
-  static const Color background = Color(0xFF15111F);
-  static const Color surface = Color(0xFF1D1829);
-  static const Color surfaceRaised = Color(0xFF261F35);
-  static const Color surfaceOverlay = Color(0xFF302841);
+  static const Color backgroundDeep = Color(0xFF121110);
+  static const Color background = Color(0xFF151413);
+  static const Color surface = Color(0xFF242321);
+  static const Color surfaceRaised = Color(0xFF302E2B);
+  static const Color surfaceOverlay = Color(0xFF3D3935);
 
-  static const Color textPrimary = Color(0xFFEEE8F5);
-  static const Color textSecondary = Color(0xFFB5ABC8);
-  static const Color textMuted = Color(0xFF887E9E);
+  static const Color textPrimary = Color(0xFFFFF9ED);
+  static const Color textSecondary = Color(0xFFC4BFB7);
+  static const Color textMuted = Color(0xFFA9A49D);
 
-  static const Color outline = Color(0xFF332B45);
-  static const Color outlineStrong = Color(0xFF4A3F62);
+  static const Color outline = Color(0xFF383532);
+  static const Color outlineStrong = Color(0xFF514D47);
   static const Color success = Color(0xFF8FD9A8);
   static const Color error = Color(0xFFFF7A7A);
 }
@@ -127,21 +126,26 @@ class AppTypography {
     _ui(12, FontWeight.w700, onSurface);
 
     return TextTheme(
-      displayLarge: display(size: 56, weight: FontWeight.w900, color: onSurface),
-      displayMedium: display(size: 40, weight: FontWeight.w800, color: onSurface),
+      displayLarge:
+          display(size: 56, weight: FontWeight.w900, color: onSurface),
+      displayMedium:
+          display(size: 40, weight: FontWeight.w800, color: onSurface),
       displaySmall: display(
         size: 32,
         weight: FontWeight.w800,
         color: onSurface,
         height: 1.0,
       ),
-      headlineMedium: display(size: 28, weight: FontWeight.w700, color: onSurface),
-      headlineSmall: display(size: 24, weight: FontWeight.w700, color: onSurface),
+      headlineMedium:
+          display(size: 28, weight: FontWeight.w700, color: onSurface),
+      headlineSmall:
+          display(size: 24, weight: FontWeight.w700, color: onSurface),
       titleLarge: _ui(17, FontWeight.w600, onSurface, height: 1.3),
       titleMedium: _ui(15, FontWeight.w600, onSurface, height: 1.3),
       titleSmall: _ui(13, FontWeight.w600, onSurface, height: 1.3),
       bodyLarge: _ui(16, FontWeight.w400, onSurface, height: 1.45),
-      bodyMedium: _ui(14, FontWeight.w400, AppColors.textSecondary, height: 1.4),
+      bodyMedium:
+          _ui(14, FontWeight.w400, AppColors.textSecondary, height: 1.4),
       bodySmall: _ui(12.5, FontWeight.w400, AppColors.textMuted, height: 1.35),
       labelLarge: _ui(15, FontWeight.w600, onSurface, height: 1.2),
       labelMedium:

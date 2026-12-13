@@ -1,102 +1,76 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme_tokens.dart';
-import 'player_layout_scale.dart';
 
 class TrackMetaBlock extends StatelessWidget {
   const TrackMetaBlock({
     super.key,
     required this.title,
     required this.subtitle,
-    required this.scale,
     this.detail,
-    this.align = TextAlign.center,
+    this.transport,
     this.onSubtitleTap,
   });
 
   final String title;
   final String subtitle;
   final String? detail;
-  final PlayerLayoutScale scale;
-  final TextAlign align;
+  final Widget? transport;
   final VoidCallback? onSubtitleTap;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final crossAxis = align == TextAlign.center
-        ? CrossAxisAlignment.center
-        : CrossAxisAlignment.start;
-    final subtitleText = Text(
-      subtitle,
-      style: theme.textTheme.titleLarge?.copyWith(
-        color: AppColors.signal,
-        fontWeight: FontWeight.w600,
-      ),
-      textAlign: align,
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
-    );
-
-    return Column(
-      crossAxisAlignment: crossAxis,
-      children: [
-        Text(
-          title,
-          style: AppTypography.display(
-            size: scale.titleSize,
-            weight: FontWeight.w800,
-            height: 0.94,
-          ),
-          textAlign: align,
-          maxLines: 2,
+    final byline = Text(subtitle,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: Theme.of(context)
+            .textTheme
+            .titleMedium
+            ?.copyWith(color: AppColors.signal));
+    return LayoutBuilder(builder: (context, constraints) {
+      final size = (constraints.maxWidth * .143).clamp(34.0, 58.0);
+      final stacked = constraints.maxWidth < 274 ||
+          MediaQuery.textScalerOf(context).scale(16) > 22;
+      final heading = Text(title.toUpperCase(),
+          semanticsLabel: title,
+          maxLines: 3,
           overflow: TextOverflow.ellipsis,
-        ),
-        SizedBox(height: scale.metaSpacing),
+          style: AppTypography.display(
+              size: size, weight: FontWeight.w900, height: 1));
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (detail != null) ...[
+          Text(detail!,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.kicker(color: AppColors.signal)),
+          const SizedBox(height: 10),
+        ],
+        if (transport == null || stacked)
+          heading
+        else
+          Row(children: [
+            Expanded(child: heading),
+            const SizedBox(width: 10),
+            transport!
+          ]),
+        const SizedBox(height: 8),
         if (onSubtitleTap == null)
-          subtitleText
+          byline
         else
           Tooltip(
-            message: 'Open show archive',
-            child: Semantics(
-              button: true,
+              message: 'Open show archive',
               child: InkWell(
                 onTap: onSubtitleTap,
-                borderRadius: BorderRadius.circular(AppRadii.sm),
-                hoverColor: AppColors.signalSurface,
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.xs,
-                    vertical: 4,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(child: subtitleText),
-                      const Icon(
-                        Icons.chevron_right_rounded,
-                        color: AppColors.signal,
-                        size: 18,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        if (detail != null) ...[
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            detail!,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: AppColors.textSecondary,
-            ),
-            textAlign: align,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
-      ],
-    );
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Flexible(child: byline),
+                      const Icon(Icons.chevron_right_rounded,
+                          color: AppColors.signal, size: 18),
+                    ])),
+              )),
+        if (stacked && transport != null) Center(child: transport),
+      ]);
+    });
   }
 }

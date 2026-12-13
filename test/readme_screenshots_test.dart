@@ -8,6 +8,7 @@ import 'package:bassdrive_radio/main.dart';
 import 'package:bassdrive_radio/models/api_response.dart';
 import 'package:bassdrive_radio/models/archive_day.dart';
 import 'package:bassdrive_radio/models/episode.dart';
+import 'package:bassdrive_radio/models/listening_progress.dart';
 import 'package:bassdrive_radio/models/scheduled_show.dart';
 import 'package:bassdrive_radio/models/show.dart';
 import 'package:bassdrive_radio/services/api_service.dart';
@@ -119,7 +120,7 @@ List<ScheduledShow> _broadcastSchedule(DateTime now) {
 
 class _Api extends ApiService {
   @override
-  Future<String?> fetchNowPlaying() async => null;
+  Future<String?> fetchNowPlaying() async => _schedule['Monday']!.first;
 
   @override
   Future<ApiResponse> fetchArchive() async => ApiResponse(
@@ -212,6 +213,15 @@ void main() {
     required bool desktop,
   }) async {
     PlatformUtils.debugIsDesktopOverride = desktop;
+    final recent = _archive['Monday']!.shows[4].episodes[1];
+    await StorageService().saveProgress(ListeningProgress(
+      episodeId: recent.id,
+      episodeName: recent.name,
+      showName: recent.show,
+      position: const Duration(minutes: 41, seconds: 12),
+      duration: const Duration(hours: 1, minutes: 58),
+      lastPlayed: DateTime.now(),
+    ));
     if (desktop) {
       tester.view.physicalSize = const Size(2880, 1800);
       tester.view.devicePixelRatio = 2;
@@ -235,7 +245,7 @@ void main() {
   }
 
   Future<void> settle(WidgetTester tester) async {
-    // The speaker animates forever, so step time instead of settling.
+    // The wordmark animates during playback, so step time instead of settling.
     for (var i = 0; i < 20; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
@@ -268,9 +278,17 @@ void main() {
         desktop: false);
     await tester.tap(find.text('Archive'));
     await settle(tester);
+    await tester.ensureVisible(find.text('Mon'));
+    await settle(tester);
     await tester.tap(find.text('Mon'));
     await settle(tester);
     await capture('IMAGE2.PNG');
+
+    await tester.tap(find.text('Latest'));
+    await settle(tester);
+    await capture('LATEST.PNG');
+    await tester.tap(find.text('Mon'));
+    await settle(tester);
 
     await tester.tap(find.text('The Prague Connection - Blofeld'));
     await settle(tester);
@@ -287,9 +305,11 @@ void main() {
   testWidgets('desktop', skip: !_enabled, (tester) async {
     final followedShow = _archive['Monday']!.shows[1];
     await StorageService().toggleFollowShow(followedShow.id);
-    await pumpApp(tester, _Player(isPlaying: true, currentEpisode: nowPlaying),
+    await pumpApp(tester, _Player(isPlaying: true, isLive: true),
         desktop: true);
     await tester.tap(find.text('Archive'));
+    await settle(tester);
+    await tester.ensureVisible(find.text('Mon'));
     await settle(tester);
     await tester.tap(find.text('Mon'));
     await settle(tester);

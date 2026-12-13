@@ -8,6 +8,7 @@ import '../models/show.dart';
 import '../models/show_index.dart';
 import '../services/storage_service.dart';
 import '../ui/theme/app_theme_tokens.dart';
+import '../ui/player/player_hero_cover.dart';
 import '../utils/copy_link.dart';
 
 export '../models/broadcast_schedule.dart' show matchArchiveShow;
@@ -68,8 +69,6 @@ class _UpcomingBroadcastState extends State<UpcomingBroadcast> {
     _scheduleNextTick(now, schedule.boundary);
 
     final accentColor = isFallbackOnAir ? AppColors.onAir : AppColors.signal;
-    final badgeFill =
-        isFallbackOnAir ? AppColors.onAirSurface : AppColors.signalSurface;
     final kickerLabel = isFallbackOnAir ? 'ON AIR' : 'UP NEXT';
 
     final timeMeta = isFallbackOnAir
@@ -80,111 +79,49 @@ class _UpcomingBroadcastState extends State<UpcomingBroadcast> {
         ? '${primary.name} +${sharedSlotCount - 1}'
         : primary.name;
 
-    final pill = Material(
-      color: AppColors.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadii.md),
-        side: BorderSide(
-          color: isFallbackOnAir
-              ? AppColors.onAir.withValues(alpha: 0.45)
-              : AppColors.outline,
-        ),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: widget.onTap,
-        hoverColor: AppColors.surfaceRaised,
-        splashColor: AppColors.signalSurface,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.sm,
-            vertical: 9,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                decoration: BoxDecoration(
-                  color: badgeFill,
-                  borderRadius: BorderRadius.circular(AppRadii.xs),
-                  border: Border.all(
-                    color: accentColor.withValues(alpha: 0.45),
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (isFallbackOnAir) ...[
-                      Container(
-                        width: 6,
-                        height: 6,
-                        decoration: const BoxDecoration(
-                          color: AppColors.onAir,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                    ],
-                    Text(
-                      kickerLabel,
-                      style: AppTypography.kicker(
-                        size: 9.5,
-                        color: accentColor,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              Flexible(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      showLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                            color: AppColors.textPrimary,
-                          ),
-                    ),
-                    const SizedBox(height: 1),
-                    Text(
-                      timeMeta,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                            color: AppColors.textSecondary,
-                            fontFeatures: AppTypography.tabular,
-                          ),
-                    ),
-                  ],
-                ),
-              ),
-              if (widget.onTap != null) ...[
-                const SizedBox(width: AppSpacing.xs),
-                const Icon(
-                  Icons.chevron_right_rounded,
-                  size: 18,
-                  color: AppColors.textSecondary,
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-
     return Padding(
-      padding: const EdgeInsets.only(top: AppSpacing.md),
+      padding: const EdgeInsets.only(top: 18),
       child: Tooltip(
-        message: widget.onTap != null ? 'Open broadcast schedule' : '',
-        child: Semantics(
-          button: widget.onTap != null,
-          label: '$kickerLabel: $showLabel, $timeMeta',
-          child: pill,
+        message: widget.onTap != null ? 'Broadcast schedule' : '',
+        child: InkWell(
+          onTap: widget.onTap,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Divider(),
+            const SizedBox(height: 14),
+            Row(children: [
+              Expanded(
+                  child: Text(kickerLabel,
+                      style: AppTypography.kicker(
+                          color: AppColors.textSecondary))),
+              if (widget.onTap != null) ...[
+                Text('Schedule',
+                    style: Theme.of(context)
+                        .textTheme
+                        .labelLarge
+                        ?.copyWith(color: AppColors.signal)),
+                const Icon(Icons.chevron_right,
+                    color: AppColors.signal, size: 20),
+              ],
+            ]),
+            const SizedBox(height: 12),
+            Row(children: [
+              PlayerHeroCover(name: primary.name, size: 48),
+              const SizedBox(width: 12),
+              Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                    Text(showLabel,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium),
+                    Text(timeMeta,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: accentColor,
+                            fontFeatures: AppTypography.tabular)),
+                  ])),
+            ]),
+          ]),
         ),
       ),
     );

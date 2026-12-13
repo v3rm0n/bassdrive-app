@@ -86,6 +86,6 @@ void main() {
     expect(transport.primaryBackground, AppColors.signal);
     expect(transport.primaryIcon, AppColors.onSignal);
     final navigation = theme.extension<NavigationChromeTheme>()!;
-    expect(navigation.sidebarBackground, AppColors.surface);
+    expect(navigation.sidebarBackground, AppColors.background);
   });
 }

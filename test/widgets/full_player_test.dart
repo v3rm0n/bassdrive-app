@@ -20,10 +20,84 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/fake_player_queue.dart';
 
+Future<void> _selectOption(WidgetTester tester, String label) async {
+  await tester.tap(find.byTooltip('Player options'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(label));
+}
+
 void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     await StorageService().initialize();
+  });
+
+  testWidgets(
+      'the poster only attributes a scheduled show to matching metadata',
+      (tester) async {
+    final now = DateTime.now();
+    final player = _FakeAudioPlayerService(isLive: true);
+    Future<void> display(String title) async {
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: FullPlayer(
+          playerService: player,
+          storageService: StorageService(),
+          liveStreamUrl: 'https://example.com/live',
+          nowPlaying: title,
+          schedule: [
+            ScheduledShow(
+              name: 'Night shift',
+              location: 'Prague',
+              start: now.subtract(const Duration(minutes: 15)),
+              end: now.add(const Duration(hours: 1)),
+            ),
+          ],
+        ),
+      ));
+      await tester.pump();
+    }
+
+    await display('Night shift - DJ One');
+    expect(find.text('NIGHT SHIFT'), findsOneWidget);
+    expect(find.text('with DJ One'), findsOneWidget);
+    expect(find.textContaining('PRAGUE'), findsOneWidget);
+
+    await display('Artist - New track');
+    expect(find.text('ARTIST - NEW TRACK'), findsOneWidget);
+    expect(find.text('with New track'), findsNothing);
+    expect(find.textContaining('PRAGUE'), findsNothing);
+  });
+
+  testWidgets(
+      'compact live poster keeps controls reachable at large text sizes',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final player =
+        _FakeAudioPlayerService(isLive: true, state: PlayerState.playing);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.darkTheme,
+      home: MediaQuery(
+        data: const MediaQueryData(
+            size: Size(320, 568),
+            textScaler: TextScaler.linear(1.8),
+            disableAnimations: true),
+        child: FullPlayer(
+          playerService: player,
+          storageService: StorageService(),
+          liveStreamUrl: 'https://example.com/live',
+          nowPlaying: 'The very long title of a live broadcast',
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    final queue = find.byTooltip('Up Next');
+    await tester.ensureVisible(queue);
+    expect(queue.hitTestable(), findsOneWidget);
+    expect(find.byTooltip('Save moment'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('Radio shows the next broadcast and opens the schedule',
@@ -188,7 +262,7 @@ void main() {
       } else {
         await _pumpDownloadPlayer(tester, player, _FakeDownloadService());
         await tester.pumpAndSettle();
-        await tester.tap(find.byTooltip('Copy link'));
+        await _selectOption(tester, 'Copy link');
       }
 
       await tester.pumpAndSettle();
@@ -299,7 +373,7 @@ void main() {
       _FakeAudioPlayerService(),
       _FakeDownloadService(),
     );
-    await tester.tap(find.byTooltip('Settings'));
+    await _selectOption(tester, 'Settings');
     await tester.pumpAndSettle();
 
     expect(find.text('When episode ends'), findsOneWidget);
@@ -324,7 +398,11 @@ void main() {
     await _pumpDownloadPlayer(tester, player, _FakeDownloadService());
 
     Future<void> openSheet() async {
-      await tester.tap(find.byTooltip('Sleep timer'));
+      if (player.hasSleepTimer) {
+        await tester.tap(find.byTooltip('Sleep timer'));
+      } else {
+        await _selectOption(tester, 'Sleep timer');
+      }
       await tester.pumpAndSettle();
     }
 
@@ -356,7 +434,9 @@ void main() {
     await tester.tap(find.text('Turn off timer'));
     await tester.pumpAndSettle();
     expect(find.text('14:32'), findsNothing);
-    expect(find.byIcon(Icons.bedtime_outlined), findsOneWidget);
+    expect(find.byTooltip('Sleep timer'), findsNothing);
+    await openSheet();
+    expect(find.text('Sleep timer'), findsOneWidget);
   });
 
   testWidgets('sleep timer can stop at the end of an archive episode',
@@ -367,7 +447,7 @@ void main() {
     final player = _FakeAudioPlayerService(currentEpisode: _archiveEpisode);
     await _pumpDownloadPlayer(tester, player, _FakeDownloadService());
 
-    await tester.tap(find.byTooltip('Sleep timer'));
+    await _selectOption(tester, 'Sleep timer');
     await tester.pumpAndSettle();
     await tester.tap(find.text('End of episode'));
     await tester.pumpAndSettle();
@@ -395,7 +475,7 @@ void main() {
       _FakeDownloadService(),
     );
 
-    await tester.tap(find.byTooltip('Settings'));
+    await _selectOption(tester, 'Settings');
     await tester.pumpAndSettle();
     expect(find.text('Settings'), findsOneWidget);
 
@@ -447,7 +527,7 @@ void main() {
       _FakeDownloadService(),
     );
 
-    await tester.tap(find.byTooltip('Settings'));
+    await _selectOption(tester, 'Settings');
     await tester.pumpAndSettle();
     await tester.tap(find.text('Clear listening progress'));
     await tester.pumpAndSettle();
@@ -628,7 +708,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.byIcon(Icons.replay_10), findsOneWidget);
-    expect(find.byIcon(Icons.forward_30), findsOneWidget);
+    expect(find.byIcon(Icons.forward_10), findsOneWidget);
   });
 
   testWidgets('FullPlayer primary control reflects loading and play states', (

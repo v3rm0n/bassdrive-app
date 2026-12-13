@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../models/episode.dart';
@@ -24,6 +26,7 @@ class FullPlayer extends StatefulWidget {
   final DownloadService? downloadService;
   final String? liveStreamUrl;
   final String? nowPlaying;
+  final bool inSidebar;
   final List<ScheduledShow> schedule;
   final List<Show> archiveShows;
   final ValueNotifier<ShowIndex>? showIndex;
@@ -39,6 +42,7 @@ class FullPlayer extends StatefulWidget {
     required this.liveStreamUrl,
     this.downloadService,
     this.nowPlaying,
+    this.inSidebar = false,
     this.schedule = const [],
     this.archiveShows = const [],
     this.showIndex,
@@ -48,17 +52,86 @@ class FullPlayer extends StatefulWidget {
     this.onOpenArchiveShow,
   });
 
+  Future<void> openMoments(BuildContext context) async {
+    final closed = onScheduleClosed;
+    final storage = storageService;
+    final player = playerService;
+    final index = showIndex;
+    if (index == null) return;
+    onScheduleOpened?.call();
+    try {
+      await Navigator.push<void>(
+          context,
+          MaterialPageRoute(
+              builder: (_) =>
+                  LiveMoments(storage: storage, player: player, index: index)));
+    } finally {
+      closed?.call();
+    }
+  }
+
+  Future<void> openBroadcastSchedule(BuildContext context) async {
+    final liveUrl = liveStreamUrl;
+    final canTuneLive =
+        liveUrl != null && !(playerService.isLive && playerService.isPlaying);
+    final closed = onScheduleClosed;
+    onScheduleOpened?.call();
+    try {
+      await showBroadcastSchedule(
+        context,
+        schedule,
+        archiveShows: archiveShows,
+        showIndex: showIndex,
+        storage: storageService,
+        onOpenShow: onOpenArchiveShow,
+        onTuneLive:
+            canTuneLive ? () => playerService.playLiveStream(liveUrl) : null,
+      );
+    } finally {
+      closed?.call();
+    }
+  }
+
   @override
   State<FullPlayer> createState() => _FullPlayerState();
 }
 
 class _FullPlayerState extends State<FullPlayer> {
   bool _isFavourite = false;
+  Timer? _slotChange;
+
+  void _watchSlot() {
+    _slotChange?.cancel();
+    final now = DateTime.now();
+    DateTime? next;
+    for (final show in widget.schedule) {
+      for (final boundary in [show.start, show.end]) {
+        if (boundary.isAfter(now) &&
+            (next == null || boundary.isBefore(next))) {
+          next = boundary;
+        }
+      }
+    }
+    if (next != null) {
+      _slotChange = Timer(next.difference(now), () {
+        setState(() {});
+        _watchSlot();
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(FullPlayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.schedule != oldWidget.schedule) _watchSlot();
+  }
+
   String? _loadedEpisodeId;
 
   @override
   void initState() {
     super.initState();
+    _watchSlot();
     _syncEpisodeStatus();
     widget.playerService.addListener(_syncEpisodeStatus);
     widget.storageService.favouritesListenable
@@ -67,6 +140,7 @@ class _FullPlayerState extends State<FullPlayer> {
 
   @override
   void dispose() {
+    _slotChange?.cancel();
     widget.playerService.removeListener(_syncEpisodeStatus);
     widget.storageService.favouritesListenable
         .removeListener(_onFavouritesChanged);
@@ -133,58 +207,9 @@ class _FullPlayerState extends State<FullPlayer> {
               })));
   }
 
-  Future<void> _openMoments() async {
-    final closed = widget.onScheduleClosed;
-    final storage = widget.storageService;
-    final player = widget.playerService;
-    final index = widget.showIndex;
-    if (index == null) return;
-    widget.onScheduleOpened?.call();
-    try {
-      await Navigator.push<void>(
-          context,
-          MaterialPageRoute(
-              builder: (_) =>
-                  LiveMoments(storage: storage, player: player, index: index)));
-    } finally {
-      closed?.call();
-    }
-  }
-
-  Future<void> _openBroadcastSchedule() async {
-    final liveStreamUrl = widget.liveStreamUrl;
-    final canTuneLive = liveStreamUrl != null &&
-        !(widget.playerService.isLive && widget.playerService.isPlaying);
-    final closed = widget.onScheduleClosed;
-    widget.onScheduleOpened?.call();
-    try {
-      await showBroadcastSchedule(
-        context,
-        widget.schedule,
-        archiveShows: widget.archiveShows,
-        showIndex: widget.showIndex,
-        storage: widget.storageService,
-        onOpenShow: widget.onOpenArchiveShow,
-        onTuneLive: canTuneLive
-            ? () => widget.playerService.playLiveStream(liveStreamUrl)
-            : null,
-      );
-    } finally {
-      closed?.call();
-    }
-  }
-
   Widget _buildSleepTimerButton(BuildContext context) {
     final service = widget.playerService;
     void openSheet() => _showSleepTimerSheet(context);
-
-    if (!service.hasSleepTimer) {
-      return IconButton(
-        icon: const Icon(Icons.bedtime_outlined),
-        tooltip: 'Sleep timer',
-        onPressed: openSheet,
-      );
-    }
 
     final remaining = service.sleepTimerRemaining;
     final label = remaining == null ? 'END' : _formatSleepCountdown(remaining);
@@ -423,327 +448,284 @@ class _FullPlayerState extends State<FullPlayer> {
     );
   }
 
-  Widget _buildPlayer(BuildContext context) {
-    final viewState = PlayerViewState.fromService(
-      widget.playerService,
-      nowPlaying: widget.nowPlaying,
+  Widget _menu({required bool archive, String? link}) {
+    PopupMenuItem<VoidCallback> item(
+            IconData icon, String label, VoidCallback action) =>
+        PopupMenuItem(
+            value: action,
+            child: Row(children: [
+              Icon(icon, size: 20),
+              const SizedBox(width: 12),
+              Flexible(child: Text(label)),
+            ]));
+    return PopupMenuButton<VoidCallback>(
+      tooltip: 'Player options',
+      icon: const Icon(Icons.more_horiz, color: AppColors.textPrimary),
+      onSelected: (action) => action(),
+      itemBuilder: (_) => [
+        if (widget.showIndex != null)
+          item(Icons.bookmarks_outlined, 'Saved moments',
+              () => widget.openMoments(context)),
+        item(Icons.bedtime_outlined, 'Sleep timer',
+            () => _showSleepTimerSheet(context)),
+        if (widget.schedule.isNotEmpty)
+          item(Icons.calendar_month_outlined, 'Broadcast schedule',
+              () => widget.openBroadcastSchedule(context)),
+        if (link != null)
+          item(
+              Icons.share_outlined,
+              'Copy link',
+              () => copyLink(context, link,
+                  successMessage:
+                      archive ? 'Episode link copied' : 'Link copied')),
+        item(
+            Icons.settings_outlined,
+            'Settings',
+            () => showSettingsSheet(context,
+                storageService: widget.storageService)),
+      ],
     );
+  }
 
-    final isReadyState = !viewState.hasContent;
-    final liveStreamUrl = widget.liveStreamUrl;
-    final liveAvailable = liveStreamUrl != null;
-    final showLiveBadge = viewState.isLive || (isReadyState && liveAvailable);
-    final currentEpisode = widget.playerService.currentEpisode;
-    final isArchive = currentEpisode != null && !viewState.isLive;
-    final link = isArchive ? currentEpisode.streamUrl : liveStreamUrl;
-    final onOpenShow = widget.onOpenShow;
-
-    final queueCount = widget.playerService.queue.length;
-    final compactHeader = MediaQuery.sizeOf(context).width < 460;
-    final Widget? leadingHeader = isArchive && liveStreamUrl != null
-        ? OutlinedButton(
-            onPressed: () => widget.playerService.playLiveStream(liveStreamUrl),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.textPrimary,
-              backgroundColor: AppColors.surface,
-              side: const BorderSide(
-                color: AppColors.outlineStrong,
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppRadii.sm),
-              ),
-              minimumSize: const Size(0, 32),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              padding: const EdgeInsets.symmetric(
-                horizontal: 10,
-                vertical: 6,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 6,
-                  height: 6,
-                  decoration: const BoxDecoration(
-                    color: AppColors.onAir,
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.onAirGlow,
-                        blurRadius: 6,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 7),
-                Text(
-                  'Switch to live',
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: AppColors.textPrimary,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 12,
-                      ),
-                ),
-              ],
-            ),
-          )
-        : widget.playerService.isReconnecting
-            ? Container(
-                padding: EdgeInsets.symmetric(
-                  horizontal: compactHeader ? AppSpacing.xs : AppSpacing.sm,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.onAirSurface,
-                  borderRadius: BorderRadius.circular(AppRadii.sm),
-                  border: Border.all(
-                    color: AppColors.onAir.withValues(alpha: 0.45),
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: const BoxDecoration(
-                        color: AppColors.onAir,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Reconnecting…',
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                            color: AppColors.textPrimary,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 12,
-                          ),
-                    ),
-                  ],
-                ),
-              )
-            : null;
-
-    final actionButtons = IconButtonTheme(
-      data: compactHeader
-          ? IconButtonThemeData(
-              style: IconButton.styleFrom(
-                minimumSize: const Size(32, 38),
-                iconSize: 21,
-                padding: EdgeInsets.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-            )
-          : IconButtonTheme.of(context),
-      child: Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          if (widget.playerService.isLive && widget.playerService.isPlaying)
-            IconButton(
-                tooltip: 'Save moment',
-                icon: const Icon(Icons.bookmark_add_outlined),
-                onPressed: _saveMoment),
-          if (widget.showIndex != null &&
-              (!isArchive || widget.storageService.hasMoments))
-            IconButton(
-                tooltip: 'Saved moments',
-                icon: const Icon(Icons.bookmarks_outlined),
-                onPressed: _openMoments),
-          _buildSleepTimerButton(context),
-          IconButton(
-            tooltip: 'Up Next',
-            onPressed: _showUpNextSheet,
-            icon: Badge.count(
-              count: queueCount,
-              isLabelVisible: queueCount > 0,
+  Widget _queueButton() {
+    final count = widget.playerService.queue.length;
+    return Tooltip(
+        message: 'Up Next',
+        child: OutlinedButton.icon(
+          onPressed: _showUpNextSheet,
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(0, 48),
+            foregroundColor: AppColors.textPrimary,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            side: const BorderSide(color: AppColors.outlineStrong),
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppRadii.md)),
+          ),
+          icon: Badge.count(
+              count: count,
+              isLabelVisible: count > 0,
               backgroundColor: AppColors.signal,
               textColor: AppColors.onSignal,
-              child: const Icon(Icons.queue_music_rounded),
-            ),
-          ),
-          if (isArchive) ...[
-            IconButton(
-              icon: Icon(
-                _isFavourite ? Icons.favorite : Icons.favorite_border,
-                color:
-                    _isFavourite ? AppColors.signal : AppColors.textSecondary,
-              ),
-              onPressed: _toggleFavourite,
-              tooltip:
-                  _isFavourite ? 'Remove from favourites' : 'Add to favourites',
-            ),
-            if (DownloadService.isSupported)
-              EpisodeDownloadButton(
-                episode: currentEpisode,
-                service: widget.downloadService ?? DownloadService(),
-                idleColor: AppColors.textSecondary,
-              ),
-          ],
-          if (link != null)
-            IconButton(
-              icon: const Icon(Icons.share_outlined),
-              tooltip: 'Copy link',
-              onPressed: () => copyLink(
-                context,
-                link,
-                successMessage:
-                    isArchive ? 'Episode link copied' : 'Link copied',
-              ),
-            ),
-          if (widget.schedule.isNotEmpty)
-            IconButton(
-              icon: const Icon(Icons.calendar_month_outlined),
-              tooltip: 'Broadcast schedule',
-              onPressed: _openBroadcastSchedule,
-            ),
-          IconButton(
-            icon: const Icon(Icons.settings_outlined),
-            onPressed: () => showSettingsSheet(
-              context,
-              storageService: widget.storageService,
-            ),
-            tooltip: 'Settings',
-          ),
-        ],
-      ),
-    );
+              child: const Icon(Icons.queue_music_rounded)),
+          label: const Text('Queue'),
+        ));
+  }
 
-    return Scaffold(
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.md,
-                AppSpacing.xs,
-                AppSpacing.sm,
-                AppSpacing.xxs,
-              ),
-              child: leadingHeader != null
-                  ? Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: AppSpacing.xs,
-                      runSpacing: AppSpacing.xxs,
-                      children: [
-                        leadingHeader,
-                        actionButtons,
-                      ],
-                    )
-                  : Align(
-                      alignment: Alignment.centerRight,
-                      child: actionButtons,
-                    ),
-            ),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final scale = PlayerLayoutScale.forViewport(
-                      constraints.maxWidth, constraints.maxHeight);
-                  return SingleChildScrollView(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        minHeight: constraints.maxHeight,
-                      ),
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: scale.horizontalPadding,
-                          vertical: AppSpacing.sm,
-                        ),
-                        child: Center(
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxWidth: scale.maxContentWidth,
-                            ),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                if (widget.playerService.hasError)
-                                  _PlaybackErrorBanner(
-                                    message: widget.playerService.error ??
-                                        'Playback stopped. Try again.',
-                                  ),
-                                PlayerHeroCover(
-                                  scale: scale,
-                                  isPlaying: viewState.isPlaying,
-                                  isLive: viewState.isLive,
-                                  badge: showLiveBadge
-                                      ? LiveBadge(
-                                          isPlaying: viewState.isPlaying,
-                                          isReadyState: isReadyState,
-                                        )
-                                      : null,
-                                ),
-                                SizedBox(height: scale.sectionSpacing),
-                                TrackMetaBlock(
-                                  title: viewState.title,
-                                  subtitle: isReadyState && !liveAvailable
-                                      ? (DownloadService.isSupported
-                                          ? 'Choose an episode from Downloads'
-                                          : 'Check your connection and try again')
-                                      : viewState.subtitle,
-                                  detail: viewState.detail,
-                                  scale: scale,
-                                  onSubtitleTap: isArchive && onOpenShow != null
-                                      ? () => onOpenShow(currentEpisode)
-                                      : null,
-                                ),
-                                if (!isArchive && widget.schedule.isNotEmpty)
-                                  UpcomingBroadcast(
-                                    schedule: widget.schedule,
-                                    onTap: _openBroadcastSchedule,
-                                  ),
-                                SizedBox(height: scale.sectionSpacing),
-                                TimelineProgressRow(
-                                  viewState: viewState,
-                                  scale: scale,
-                                  onSeek: widget.playerService.seek,
-                                ),
-                                if (!viewState.showTimeline)
-                                  SizedBox(
-                                    height: scale.timelineBottomSpacing,
-                                  ),
-                                TransportCluster(
-                                  viewState: viewState,
-                                  scale: scale,
-                                  onPrimaryPressed:
-                                      isReadyState && !liveAvailable
-                                          ? null
-                                          : _handlePlayButton,
-                                  onSkipBack: viewState.showTimeline
-                                      ? () => widget.playerService.skipBackward(
-                                          const Duration(seconds: 10))
-                                      : null,
-                                  onSkipForward: viewState.showTimeline
-                                      ? () => widget.playerService.skipForward(
-                                          const Duration(seconds: 30))
-                                      : null,
-                                ),
-                                if (PlatformUtils.supportsVolumeControl) ...[
-                                  const SizedBox(height: AppSpacing.lg),
-                                  SizedBox(
-                                    width: 204,
-                                    child: VolumeControl(
-                                      playerService: widget.playerService,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
+  Widget _actions(Episode? episode) {
+    final player = widget.playerService;
+    if (episode == null) {
+      return Row(children: [
+        if (player.isLive && player.isPlaying) ...[
+          Expanded(
+              child: Tooltip(
+                  message: 'Save moment',
+                  child: FilledButton.icon(
+                    onPressed: _saveMoment,
+                    style: FilledButton.styleFrom(
+                        foregroundColor: AppColors.textPrimary,
+                        backgroundColor: AppColors.surface,
+                        minimumSize: const Size(0, 48),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(AppRadii.md))),
+                    icon: const Icon(Icons.bookmark_add_outlined, size: 20),
+                    label: const Text('Save moment'),
+                  ))),
+          const SizedBox(width: 10),
+        ],
+        _queueButton(),
+      ]);
+    }
+    return LayoutBuilder(builder: (context, bounds) {
+      final labels = bounds.maxWidth >= 326 &&
+          MediaQuery.textScalerOf(context).scale(14) <= 15;
+      final heart = Icon(_isFavourite ? Icons.favorite : Icons.favorite_border,
+          color: _isFavourite ? AppColors.signal : AppColors.textPrimary);
+      final tooltip =
+          _isFavourite ? 'Remove from favourites' : 'Add to favourites';
+      return Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (labels)
+            Tooltip(
+                message: tooltip,
+                child: TextButton.icon(
+                    style: TextButton.styleFrom(
+                        foregroundColor: AppColors.textPrimary,
+                        padding: const EdgeInsets.symmetric(horizontal: 4)),
+                    onPressed: _toggleFavourite,
+                    icon: heart,
+                    label: Text(_isFavourite ? 'Saved' : 'Favourite')))
+          else
+            IconButton(
+                tooltip: tooltip, onPressed: _toggleFavourite, icon: heart),
+          if (DownloadService.isSupported)
+            EpisodeDownloadButton(
+                episode: episode,
+                service: widget.downloadService ?? DownloadService(),
+                showLabel: labels,
+                idleColor: AppColors.textPrimary),
+          _queueButton(),
+        ],
+      );
+    });
+  }
+
+  Widget _poster(
+      PlayerViewState state, Episode? episode, double height, double top) {
+    final player = widget.playerService;
+    final liveUrl = widget.liveStreamUrl;
+    return Stack(children: [
+      SizedBox(
+        height: height + top,
+        width: double.infinity,
+        child: PlayerHeroCover(name: state.coverName, topInset: top),
+      ),
+      SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 6, 6, 0),
+          child: Row(children: [
+            if (episode != null)
+              Expanded(
+                  child: Text('FROM ARCHIVE',
+                      style:
+                          AppTypography.kicker(color: AppColors.textPrimary)))
+            else if (!widget.inSidebar)
+              Expanded(
+                  child: ShortwaveWordmark(
+                      isPlaying: state.isPlaying,
+                      accent: AppColors.textPrimary)),
+            if (episode != null && liveUrl != null)
+              Flexible(
+                  child: FilledButton(
+                style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.background,
+                    foregroundColor: AppColors.textPrimary,
+                    padding: const EdgeInsets.symmetric(horizontal: 12)),
+                onPressed: () => player.playLiveStream(liveUrl),
+                child: const Text('Switch to live'),
+              ))
+            else if (player.isReconnecting)
+              const Flexible(child: Text('Reconnecting…'))
+            else if (episode == null && (state.isLive || liveUrl != null))
+              LiveBadge(
+                  isPlaying: state.isPlaying, isReadyState: !state.hasContent),
+            if (widget.inSidebar && episode == null) const Spacer(),
+            _menu(
+                archive: episode != null, link: episode?.streamUrl ?? liveUrl),
+          ]),
         ),
       ),
+    ]);
+  }
+
+  String? _detail(BuildContext context, PlayerViewState state) {
+    final slot = state.slot;
+    if (slot == null) return state.detail;
+    String time(DateTime at) =>
+        TimeOfDay.fromDateTime(at.toLocal()).format(context);
+    return [
+      '${time(slot.start)} — ${time(slot.end)}',
+      if (slot.location != null) slot.location,
+    ].join('   /   ').toUpperCase();
+  }
+
+  Widget _buildPlayer(BuildContext context) {
+    final player = widget.playerService;
+    final now = DateTime.now();
+    final slot = widget.schedule
+        .where((s) => !s.start.isAfter(now) && s.end.isAfter(now))
+        .firstOrNull;
+    final state = PlayerViewState.fromService(player,
+        nowPlaying: widget.nowPlaying, slot: slot);
+    final episode = state.isLive ? null : player.currentEpisode;
+    final liveUrl = widget.liveStreamUrl;
+    final subtitle = liveUrl == null && !state.hasContent
+        ? (DownloadService.isSupported
+            ? 'Choose an episode from Downloads'
+            : 'Check your connection and try again')
+        : state.subtitle;
+
+    return Scaffold(
+      body: Center(
+          child: ConstrainedBox(
+        constraints: BoxConstraints(
+            maxWidth: MediaQuery.sizeOf(context).width.clamp(0.0, 620.0)),
+        child: LayoutBuilder(builder: (context, bounds) {
+          final top = MediaQuery.paddingOf(context).top;
+          final scale = PlayerLayoutScale.forViewport(
+              bounds.maxWidth, bounds.maxHeight - top);
+          final compact = scale.compact;
+          final artHeight = scale.posterHeight(archive: episode != null);
+          final transport = TransportCluster(
+            viewState: state,
+            scale: scale,
+            onPrimaryPressed:
+                !state.hasContent && liveUrl == null ? null : _handlePlayButton,
+            onSkipBack: () => player.skipBackward(const Duration(seconds: 10)),
+            onSkipForward: () =>
+                player.skipForward(const Duration(seconds: 10)),
+          );
+          return SingleChildScrollView(
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _poster(state, episode, artHeight, top),
+                  SafeArea(
+                      top: false,
+                      child: Padding(
+                        padding:
+                            EdgeInsets.fromLTRB(20, compact ? 4 : 12, 20, 16),
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (player.hasError)
+                                _PlaybackErrorBanner(
+                                    message: player.error ??
+                                        'Playback stopped. Try again.'),
+                              TrackMetaBlock(
+                                title: state.title,
+                                subtitle: subtitle,
+                                detail: _detail(context, state),
+                                transport: episode == null ? transport : null,
+                                onSubtitleTap:
+                                    episode != null && widget.onOpenShow != null
+                                        ? () => widget.onOpenShow!(episode)
+                                        : null,
+                              ),
+                              if (episode != null) ...[
+                                TimelineProgressRow(
+                                    viewState: state,
+                                    scale: scale,
+                                    onSeek: player.seek),
+                                Center(
+                                    child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: transport)),
+                              ],
+                              SizedBox(height: compact ? 10 : 20),
+                              _actions(episode),
+                              if (player.hasSleepTimer)
+                                Align(
+                                    alignment: Alignment.centerRight,
+                                    child: _buildSleepTimerButton(context)),
+                              if (episode == null && widget.schedule.isNotEmpty)
+                                UpcomingBroadcast(
+                                    schedule: widget.schedule,
+                                    onTap: () =>
+                                        widget.openBroadcastSchedule(context)),
+                              if (PlatformUtils.supportsVolumeControl) ...[
+                                const SizedBox(height: 12),
+                                VolumeControl(playerService: player),
+                              ],
+                            ]),
+                      )),
+                ]),
+          );
+        }),
+      )),
     );
   }
 }

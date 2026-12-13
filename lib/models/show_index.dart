@@ -8,6 +8,10 @@ class ShowIndex {
   final days = <String, Set<String>>{};
   final episodes = <String, Episode>{};
 
+  // Computed only when the cross-day feed is opened.
+  late final List<Episode> latest = episodes.values.toList()
+    ..sort(Episode.newestFirst);
+
   ShowIndex(Map<String, ArchiveDay> archive) {
     final grouped = <String, Map<String, Episode>>{};
     for (final entry in archive.entries) {

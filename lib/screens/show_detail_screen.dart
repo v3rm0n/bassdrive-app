@@ -6,6 +6,7 @@ import '../services/storage_service.dart';
 import '../widgets/episode_list_item.dart';
 import '../widgets/show_list_item.dart';
 import '../ui/theme/app_theme_tokens.dart';
+import '../ui/player/player_hero_cover.dart';
 import '../widgets/readable_width.dart';
 
 class ShowDetailScreen extends StatefulWidget {
@@ -112,7 +113,7 @@ class _ShowDetailScreenState extends State<ShowDetailScreen> {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        ShowMonogram(name: widget.show.name, size: 74),
+                        PlayerHeroCover(name: widget.show.name, size: 74),
                         const SizedBox(width: 16),
                         Expanded(
                           child: Column(

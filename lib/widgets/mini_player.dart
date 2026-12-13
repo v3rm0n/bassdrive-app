@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/audio_player_service.dart';
-import '../ui/player/speaker_cone.dart';
+import '../ui/player/player_hero_cover.dart';
 import '../ui/player/volume_control.dart';
 import '../ui/theme/app_theme_tokens.dart';
 import '../utils/platform_utils.dart';
@@ -58,16 +58,14 @@ class MiniPlayer extends StatelessWidget {
                 : 'Bassdrive Live')
             : '${episode!.title} · ${episode.dateLabel ?? episode.show}';
 
-        return Material(
-          color: AppColors.surface,
-          child: InkWell(
-            onTap: onTap,
-            child: Container(
-              decoration: const BoxDecoration(
-                border: Border(
-                  top: BorderSide(color: AppColors.outlineStrong),
-                ),
-              ),
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          child: Material(
+            borderRadius: BorderRadius.circular(14),
+            clipBehavior: Clip.antiAlias,
+            color: AppColors.surface,
+            child: InkWell(
+              onTap: onTap,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -77,24 +75,19 @@ class MiniPlayer extends StatelessWidget {
                       minHeight: 2,
                       color: AppColors.signal,
                       backgroundColor: AppColors.outline,
-                    )
-                  else if (isLive && isPlaying)
-                    Container(
-                      height: 2,
-                      color: AppColors.onAir.withValues(alpha: 0.85),
                     ),
                   Padding(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.md,
-                      vertical: 10,
+                      horizontal: 10,
+                      vertical: 8,
                     ),
                     child: Row(
                       children: [
-                        SpeakerCone(
-                          size: 38,
-                          isPlaying: isPlaying,
-                          accent: accent,
-                        ),
+                        PlayerHeroCover(
+                            name: isLive
+                                ? liveTitle ?? 'Bassdrive'
+                                : episode!.show,
+                            size: 46),
                         const SizedBox(width: AppSpacing.sm),
                         Expanded(
                           child: Column(
@@ -114,15 +107,18 @@ class MiniPlayer extends StatelessWidget {
                                     ),
                                   ),
                                   const SizedBox(width: 6),
-                                  Text(
+                                  Flexible(
+                                      child: Text(
                                     kickerText,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: AppTypography.kicker(
                                       size: 10,
                                       color: isPlaying
                                           ? accent
                                           : AppColors.textMuted,
                                     ),
-                                  ),
+                                  )),
                                 ],
                               ),
                               const SizedBox(height: 2),
@@ -151,16 +147,12 @@ class MiniPlayer extends StatelessWidget {
                           IconButton(
                             onPressed: playerService.togglePlayPause,
                             tooltip: isPlaying ? 'Pause' : 'Play',
-                            style: IconButton.styleFrom(
-                              backgroundColor: AppColors.surfaceRaised,
-                              side: const BorderSide(color: AppColors.outline),
-                            ),
                             icon: Icon(
                               isPlaying
                                   ? Icons.pause_rounded
                                   : Icons.play_arrow_rounded,
-                              color: AppColors.signal,
-                              size: 22,
+                              color: AppColors.textPrimary,
+                              size: 26,
                             ),
                           ),
                         if (PlatformUtils.supportsVolumeControl &&

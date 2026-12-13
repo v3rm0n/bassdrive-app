@@ -4,13 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('PlayerLayoutScale increases hero size on wider viewports', () {
-    final mobile = PlayerLayoutScale.fromWidth(390);
-    final tablet = PlayerLayoutScale.fromWidth(900);
-    final desktop = PlayerLayoutScale.fromWidth(1400);
-
-    expect(mobile.heroSize, lessThan(tablet.heroSize));
-    expect(tablet.heroSize, lessThan(desktop.heroSize));
+  test('Shortwave poster leaves room for controls on compact screens', () {
+    final phone = PlayerLayoutScale.forViewport(390, 720);
+    final compact = PlayerLayoutScale.forViewport(320, 480);
+    final desktop = PlayerLayoutScale.forViewport(620, 1080);
+    expect(compact.posterHeight(archive: false),
+        lessThan(phone.posterHeight(archive: false)));
+    expect(phone.posterHeight(archive: true),
+        lessThan(phone.posterHeight(archive: false)));
+    expect(desktop.posterHeight(archive: false), 440);
   });
 
   testWidgets('LiveBadge renders ready state when idle', (tester) async {
@@ -44,7 +46,7 @@ void main() {
               position: Duration(seconds: 10),
               duration: Duration(minutes: 1),
             ),
-            scale: PlayerLayoutScale.fromWidth(390),
+            scale: PlayerLayoutScale.forViewport(390, 720),
             onSeek: (_) {},
           ),
         ),
@@ -71,7 +73,7 @@ void main() {
               position: Duration.zero,
               duration: Duration(minutes: 3),
             ),
-            scale: PlayerLayoutScale.fromWidth(390),
+            scale: PlayerLayoutScale.forViewport(390, 720),
             onPrimaryPressed: () {},
             onSkipBack: () {},
             onSkipForward: () {},
@@ -81,6 +83,6 @@ void main() {
     );
 
     expect(find.byIcon(Icons.replay_10), findsOneWidget);
-    expect(find.byIcon(Icons.forward_30), findsOneWidget);
+    expect(find.byIcon(Icons.forward_10), findsOneWidget);
   });
 }

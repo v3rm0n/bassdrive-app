@@ -27,6 +27,7 @@ import 'utils/web_safe_area.dart';
 import 'widgets/adaptive_navigation.dart';
 import 'widgets/full_player.dart';
 import 'widgets/mini_player.dart';
+import 'widgets/settings_sheet.dart';
 import 'screens/archive_screen.dart';
 import 'screens/downloads_screen.dart';
 import 'screens/favourites_screen.dart';
@@ -429,7 +430,7 @@ class _HomeScreenState extends State<HomeScreen> {
       case LogicalKeyboardKey.arrowLeft when canSkip:
         unawaited(player.skipBackward(const Duration(seconds: 10)));
       case LogicalKeyboardKey.arrowRight when canSkip:
-        unawaited(player.skipForward(const Duration(seconds: 30)));
+        unawaited(player.skipForward(const Duration(seconds: 10)));
       case LogicalKeyboardKey.arrowUp:
         unawaited(player.adjustVolume(0.1));
       case LogicalKeyboardKey.arrowDown:
@@ -551,27 +552,35 @@ class _HomeScreenState extends State<HomeScreen> {
     final data = _apiResponse;
     final hasActiveAudio =
         _playerService.isLive || _playerService.currentEpisode != null;
-    final showMiniPlayer = hasActiveAudio && _currentIndex != 0;
+    final split = _currentIndex != 0 &&
+        (data != null || hasActiveAudio) &&
+        (PlatformUtils.isDesktop || PlatformUtils.isWeb) &&
+        MediaQuery.sizeOf(context).width >= 1100;
+    final showMiniPlayer = !split && hasActiveAudio && _currentIndex != 0;
     final downloadsSupported = DownloadService.isSupported;
 
+    final player = FullPlayer(
+      inSidebar: split,
+      playerService: _playerService,
+      liveStreamUrl: data?.live,
+      schedule: data?.schedule ?? const [],
+      showIndex: _showIndex,
+      onScheduleOpened: _beginArchiveView,
+      onScheduleClosed: _endArchiveView,
+      storageService: _storageService,
+      onOpenShow: _openEpisodeShow,
+      onOpenArchiveShow: _openShow,
+    );
     final content = IndexedStack(
       index: _currentIndex,
       children: [
         _buildTabSlot(
           tabIndex: 0,
-          builder: () => data == null && !hasActiveAudio
-              ? _archiveStatus(context)
-              : FullPlayer(
-                  playerService: _playerService,
-                  liveStreamUrl: data?.live,
-                  schedule: data?.schedule ?? const [],
-                  showIndex: _showIndex,
-                  onScheduleOpened: _beginArchiveView,
-                  onScheduleClosed: _endArchiveView,
-                  storageService: _storageService,
-                  onOpenShow: _openEpisodeShow,
-                  onOpenArchiveShow: _openShow,
-                ),
+          builder: () => split
+              ? const SizedBox.shrink()
+              : data == null && !hasActiveAudio
+                  ? _archiveStatus(context)
+                  : player,
         ),
         _buildTabSlot(
           tabIndex: 1,
@@ -659,6 +668,27 @@ class _HomeScreenState extends State<HomeScreen> {
       onDestinationSelected: _selectTab,
       destinations: destinations,
       content: content,
+      sidePlayer: split ? player : null,
+      sidebarActions: [
+        ListTile(
+          leading: const Icon(Icons.bookmarks_outlined),
+          title: const Text('Moments'),
+          onTap: () => player.openMoments(context),
+        ),
+        if (player.schedule.isNotEmpty)
+          ListTile(
+            leading: const Icon(Icons.calendar_month_outlined),
+            title: const Text('Schedule'),
+            onTap: () => player.openBroadcastSchedule(context),
+          ),
+        const Divider(height: 24),
+        ListTile(
+          leading: const Icon(Icons.settings_outlined),
+          title: const Text('Settings'),
+          onTap: () =>
+              showSettingsSheet(context, storageService: _storageService),
+        ),
+      ],
       isAudioPlaying: _playerService.isPlaying,
       isLiveAudio: _playerService.isLive,
       bottomDock: showMiniPlayer

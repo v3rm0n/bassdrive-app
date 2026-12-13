@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/episode.dart';
 import '../models/show.dart';
+import '../ui/player/player_hero_cover.dart';
 import '../ui/theme/app_theme_tokens.dart';
 
 class ShowListItem extends StatelessWidget {
@@ -10,6 +11,8 @@ class ShowListItem extends StatelessWidget {
   final String? dayLabel;
   final bool isFollowed;
   final VoidCallback? onToggleFollow;
+  final Widget? playback;
+  final Episode? recording;
 
   const ShowListItem({
     super.key,
@@ -18,107 +21,75 @@ class ShowListItem extends StatelessWidget {
     this.dayLabel,
     this.isFollowed = false,
     this.onToggleFollow,
+    this.playback,
+    this.recording,
   });
-
-  static String? _shortDate(Episode? episode) {
-    final date = episode?.date;
-    if (date == null) return episode?.dateLabel;
-    final month = Episode.monthNames[date.month - 1].substring(0, 3);
-    return '${date.day} $month ${date.year}';
-  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final count = show.episodes.length;
-    final latest =
-        show.episodes.isEmpty ? null : _shortDate(show.episodes.first);
-    final countLabel = '$count ${count == 1 ? 'episode' : 'episodes'}';
-
-    final metaParts = [
-      countLabel,
-      if (latest != null) 'Latest $latest',
+    final date = (recording ?? show.episodes.firstOrNull)?.date;
+    final when = date == null
+        ? null
+        : '${date.day} ${Episode.monthNames[date.month - 1].substring(0, 3)} ${date.year}';
+    // Many sets repeat "Show - Host" as "Show with Host". Keep the
+    // broadcast date and any genuinely distinct title visible instead.
+    final parts = show.name.split(' - ');
+    final title = recording?.title;
+    final repeatsShow = title == show.name || title == parts.join(' with ');
+    final showHost = repeatsShow && parts.length == 2;
+    final meta = [
+      if (dayLabel != null) dayLabel!,
+      if (showHost) parts.last,
+      if (recording == null) '$count ${count == 1 ? 'set' : 'sets'}',
+      if (when != null) recording == null ? 'Latest $when' : when,
+      if (title != null && !repeatsShow) title,
+      if (recording != null && when == null && repeatsShow) 'Undated set',
     ];
-
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.md,
-            12,
-            AppSpacing.sm,
-            12,
-          ),
+          padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
           decoration: const BoxDecoration(
-            border: Border(bottom: BorderSide(color: AppColors.outline)),
-          ),
-          child: Row(
-            children: [
-              ShowMonogram(name: show.name, size: 52),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
+              border: Border(bottom: BorderSide(color: AppColors.outline))),
+          child: Row(children: [
+            PlayerHeroCover(name: show.name, size: 48),
+            const SizedBox(width: 12),
+            Expanded(
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      show.name,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                  Text(showHost ? parts.first : show.name,
                       style: theme.textTheme.titleMedium,
                       maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 4),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (dayLabel != null)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.signalSurface,
-                              borderRadius: BorderRadius.circular(AppRadii.xs),
-                              border: Border.all(
-                                color: AppColors.signal.withValues(alpha: 0.4),
-                              ),
-                            ),
-                            child: Text(
-                              dayLabel!.toUpperCase(),
-                              style: AppTypography.kicker(
-                                size: 9.5,
-                                color: AppColors.signal,
-                              ),
-                            ),
-                          ),
-                        Text(
-                          metaParts.join(' · '),
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+                      overflow: TextOverflow.ellipsis),
+                  const SizedBox(height: 4),
+                  Text(meta.join(' · '),
+                      style: theme.textTheme.bodySmall,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis),
+                ])),
+            if (onToggleFollow != null)
+              IconButton(
+                tooltip: isFollowed ? 'Unfollow show' : 'Follow show',
+                onPressed: onToggleFollow,
+                icon: CircleAvatar(
+                    radius: 15,
+                    backgroundColor: isFollowed
+                        ? AppColors.signalSurface
+                        : AppColors.surface,
+                    child: Icon(
+                        isFollowed ? Icons.check_rounded : Icons.add_rounded,
+                        color: isFollowed
+                            ? AppColors.signal
+                            : AppColors.textSecondary,
+                        size: 19)),
               ),
-              const SizedBox(width: AppSpacing.xs),
-              if (onToggleFollow != null) ...[
-                FollowShowButton(
-                  isFollowed: isFollowed,
-                  onPressed: onToggleFollow!,
-                ),
-                const SizedBox(width: AppSpacing.xxs),
-              ],
-              const Icon(
-                Icons.chevron_right_rounded,
-                color: AppColors.textMuted,
-                size: 20,
-              ),
-            ],
-          ),
+            if (playback != null) playback!,
+          ]),
         ),
       ),
     );
@@ -139,8 +110,7 @@ class FollowShowButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final foreground =
-        isFollowed ? AppColors.signal : AppColors.textSecondary;
+    final foreground = isFollowed ? AppColors.signal : AppColors.textSecondary;
 
     return Tooltip(
       message: isFollowed ? 'Unfollow show' : 'Follow show',

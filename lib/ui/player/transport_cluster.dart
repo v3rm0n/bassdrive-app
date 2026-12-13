@@ -29,7 +29,7 @@ class TransportCluster extends StatelessWidget {
     final showSkipButtons = viewState.showTimeline;
 
     return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisSize: MainAxisSize.min,
       children: [
         if (showSkipButtons)
           _SecondaryControl(
@@ -47,14 +47,13 @@ class TransportCluster extends StatelessWidget {
           size: controlTheme.primarySize,
           iconColor: controlTheme.primaryIcon,
           background: controlTheme.primaryBackground,
-          ringColor: controlTheme.ringColor,
           onPressed: viewState.isLoading ? null : onPrimaryPressed,
         ),
         if (showSkipButtons) SizedBox(width: scale.transportGap),
         if (showSkipButtons)
           _SecondaryControl(
-            icon: Icons.forward_30,
-            tooltip: 'Forward 30 seconds',
+            icon: Icons.forward_10,
+            tooltip: 'Forward 10 seconds',
             size: controlTheme.secondarySize,
             iconColor: controlTheme.secondaryIcon,
             borderColor: controlTheme.secondaryBackground,
@@ -72,7 +71,6 @@ class _PrimaryControl extends StatelessWidget {
     required this.size,
     required this.iconColor,
     required this.background,
-    required this.ringColor,
     required this.onPressed,
   });
 
@@ -81,64 +79,41 @@ class _PrimaryControl extends StatelessWidget {
   final double size;
   final Color iconColor;
   final Color background;
-  final Color ringColor;
+
   final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(6),
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        border: Border.all(
-          color: isPlaying ? AppColors.signal.withValues(alpha: 0.45) : AppColors.outline,
-          width: 1.5,
-        ),
-      ),
-      child: AnimatedContainer(
-        duration: AppMotion.quick,
-        curve: AppMotion.entranceCurve,
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: background,
-          boxShadow: [
-            BoxShadow(
-              color: ringColor.withValues(alpha: isPlaying ? 0.55 : 0.15),
-              blurRadius: isPlaying ? 24 : 10,
-            ),
-          ],
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: onPressed,
-            child: Semantics(
-              button: true,
-              label: isPlaying ? 'Pause' : 'Play',
-              child: Center(
-                child: AnimatedSwitcher(
-                  duration: AppMotion.quick,
-                  child: isLoading
-                      ? SizedBox(
-                          key: const ValueKey<String>('loading'),
-                          width: size * 0.36,
-                          height: size * 0.36,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.4,
-                            valueColor:
-                                AlwaysStoppedAnimation<Color>(iconColor),
-                          ),
-                        )
-                      : Icon(
-                          isPlaying ? Icons.pause : Icons.play_arrow,
-                          key: ValueKey<bool>(isPlaying),
-                          size: size * 0.52,
-                          color: iconColor,
+    return SizedBox.square(
+      dimension: size,
+      child: Material(
+        color: background,
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onPressed,
+          child: Semantics(
+            button: true,
+            label: isPlaying ? 'Pause' : 'Play',
+            child: Center(
+              child: AnimatedSwitcher(
+                duration: AppMotion.quick,
+                child: isLoading
+                    ? SizedBox(
+                        key: const ValueKey<String>('loading'),
+                        width: size * 0.36,
+                        height: size * 0.36,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.4,
+                          valueColor: AlwaysStoppedAnimation<Color>(iconColor),
                         ),
-                ),
+                      )
+                    : Icon(
+                        isPlaying ? Icons.pause : Icons.play_arrow,
+                        key: ValueKey<bool>(isPlaying),
+                        size: size * 0.52,
+                        color: iconColor,
+                      ),
               ),
             ),
           ),

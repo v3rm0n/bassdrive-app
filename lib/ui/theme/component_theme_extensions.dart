@@ -13,7 +13,6 @@ class TransportControlTheme extends ThemeExtension<TransportControlTheme> {
     required this.secondaryIcon,
     required this.primarySize,
     required this.secondarySize,
-    required this.ringColor,
   });
 
   final Color primaryBackground;
@@ -22,7 +21,6 @@ class TransportControlTheme extends ThemeExtension<TransportControlTheme> {
   final Color secondaryIcon;
   final double primarySize;
   final double secondarySize;
-  final Color ringColor;
 
   factory TransportControlTheme.standard() {
     return const TransportControlTheme(
@@ -30,9 +28,8 @@ class TransportControlTheme extends ThemeExtension<TransportControlTheme> {
       secondaryBackground: AppColors.outlineStrong,
       primaryIcon: AppColors.onSignal,
       secondaryIcon: AppColors.textPrimary,
-      primarySize: 80,
+      primarySize: 68,
       secondarySize: 52,
-      ringColor: AppColors.signalGlow,
     );
   }
 
@@ -44,7 +41,6 @@ class TransportControlTheme extends ThemeExtension<TransportControlTheme> {
     Color? secondaryIcon,
     double? primarySize,
     double? secondarySize,
-    Color? ringColor,
   }) {
     return TransportControlTheme(
       primaryBackground: primaryBackground ?? this.primaryBackground,
@@ -53,7 +49,6 @@ class TransportControlTheme extends ThemeExtension<TransportControlTheme> {
       secondaryIcon: secondaryIcon ?? this.secondaryIcon,
       primarySize: primarySize ?? this.primarySize,
       secondarySize: secondarySize ?? this.secondarySize,
-      ringColor: ringColor ?? this.ringColor,
     );
   }
 
@@ -79,7 +74,6 @@ class TransportControlTheme extends ThemeExtension<TransportControlTheme> {
       primarySize: lerpDouble(primarySize, other.primarySize, t) ?? primarySize,
       secondarySize:
           lerpDouble(secondarySize, other.secondarySize, t) ?? secondarySize,
-      ringColor: Color.lerp(ringColor, other.ringColor, t) ?? ringColor,
     );
   }
 }
@@ -110,7 +104,7 @@ class NavigationChromeTheme extends ThemeExtension<NavigationChromeTheme> {
 
   factory NavigationChromeTheme.standard() {
     return const NavigationChromeTheme(
-      sidebarBackground: AppColors.surface,
+      sidebarBackground: AppColors.background,
       sidebarBorder: AppColors.outline,
       itemBackground: AppColors.surface,
       activeItemBackground: AppColors.surfaceRaised,

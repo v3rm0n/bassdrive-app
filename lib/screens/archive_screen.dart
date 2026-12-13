@@ -8,6 +8,7 @@ import '../models/show_index.dart';
 import '../services/audio_player_service.dart';
 import '../services/storage_service.dart';
 import '../ui/theme/app_theme_tokens.dart';
+import '../ui/player/player_hero_cover.dart';
 import '../widgets/archive_retry.dart';
 import '../widgets/episode_list_item.dart';
 import '../widgets/show_list_item.dart';
@@ -68,6 +69,9 @@ class _ArchiveScreenState extends State<ArchiveScreen>
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   bool _isSearching = false;
+  bool _searchOpen = false;
+  static const _latestTab = 1;
+  static const _firstDayTab = 2;
   int? _lastRequestedTabIndex;
 
   List<String> get _days =>
@@ -109,20 +113,23 @@ class _ArchiveScreenState extends State<ArchiveScreen>
     final days = _days;
     if (!listEquals(oldDays, days)) {
       final oldIndex = _tabController.index;
-      final newIndex =
-          oldIndex == 0 ? 0 : days.indexOf(oldDays[oldIndex - 1]) + 1;
+      final newIndex = oldIndex < _firstDayTab
+          ? oldIndex
+          : days.indexOf(oldDays[oldIndex - _firstDayTab]) + _firstDayTab;
       _tabController.removeListener(_onTabChanged);
       _tabController.dispose();
       _tabController = _createTabController(
         days,
-        selectedIndex: oldIndex == 0 || newIndex > 0 ? newIndex : null,
+        selectedIndex: oldIndex < _firstDayTab || newIndex >= _firstDayTab
+            ? newIndex
+            : null,
       );
       _tabController.addListener(_onTabChanged);
       _lastRequestedTabIndex = null;
       _scheduleActiveTabRequest();
     } else if (oldWidget.onRequestAllDays == null &&
         widget.onRequestAllDays != null &&
-        (_isSearching || _tabController.index == 0)) {
+        (_isSearching || _tabController.index < _firstDayTab)) {
       // A sync may have added follows while this tab was offstage.
       _scheduleActiveTabRequest();
     } else if (oldWidget.generation != widget.generation ||
@@ -144,11 +151,11 @@ class _ArchiveScreenState extends State<ArchiveScreen>
   }
 
   void _requestActiveTabData() {
-    if (_isSearching) {
+    _lastRequestedTabIndex = _tabController.index;
+    if (_isSearching || _tabController.index == _latestTab) {
       widget.onRequestAllDays?.call();
       return;
     }
-    _lastRequestedTabIndex = _tabController.index;
     if (_tabController.index == 0) {
       widget.storageService.getFollowedShowIds().then((ids) {
         if (mounted && ids.isNotEmpty) {
@@ -157,7 +164,7 @@ class _ArchiveScreenState extends State<ArchiveScreen>
       });
       return;
     }
-    final dayIndex = _tabController.index - 1;
+    final dayIndex = _tabController.index - _firstDayTab;
     if (dayIndex >= 0 && dayIndex < _days.length) {
       widget.onRequestDay?.call(_days[dayIndex]);
     }
@@ -166,10 +173,11 @@ class _ArchiveScreenState extends State<ArchiveScreen>
   TabController _createTabController(List<String> days, {int? selectedIndex}) {
     final today = _weekdays[widget.now().weekday - 1];
     final todayIndex = days.indexOf(today);
-    final defaultIndex =
-        days.isEmpty ? 0 : (todayIndex < 0 ? 1 : todayIndex + 1);
+    final defaultIndex = days.isEmpty
+        ? 0
+        : (todayIndex < 0 ? _firstDayTab : todayIndex + _firstDayTab);
     return TabController(
-      length: days.length + 1,
+      length: days.length + _firstDayTab,
       vsync: this,
       initialIndex: selectedIndex ?? defaultIndex,
     );
@@ -209,15 +217,55 @@ class _ArchiveScreenState extends State<ArchiveScreen>
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Archive'),
-        bottom: _isSearching
+        toolbarHeight: 70,
+        title: _searchOpen
+            ? TextField(
+                controller: _searchController,
+                autofocus: true,
+                textInputAction: TextInputAction.search,
+                decoration: const InputDecoration(
+                    hintText: 'Search shows and episodes',
+                    prefixIcon: Icon(Icons.search)),
+                onChanged: (value) {
+                  setState(() {
+                    _searchQuery = value;
+                    _isSearching = value.isNotEmpty;
+                  });
+                  if (_isSearching) widget.onRequestAllDays?.call();
+                },
+              )
+            : Text('ARCHIVE',
+                style:
+                    AppTypography.display(size: 38, weight: FontWeight.w900)),
+        actions: [
+          IconButton(
+            tooltip: _searchOpen ? 'Clear search' : 'Search shows and episodes',
+            icon: Icon(_searchOpen ? Icons.close : Icons.search),
+            onPressed: () {
+              setState(() {
+                _searchOpen = !_searchOpen;
+                _searchController.clear();
+                _searchQuery = '';
+                _isSearching = false;
+              });
+              if (!_searchOpen) _requestActiveTabData();
+            },
+          ),
+          const SizedBox(width: 8),
+        ],
+        bottom: _searchOpen
             ? null
             : TabBar(
                 controller: _tabController,
                 isScrollable: true,
                 tabAlignment: TabAlignment.start,
+                labelStyle: theme.textTheme.labelLarge,
+                unselectedLabelStyle: theme.textTheme.labelLarge,
+                labelColor: AppColors.signal,
+                labelPadding: const EdgeInsets.symmetric(horizontal: 10),
                 tabs: [
                   const Tab(text: 'Following', height: 44),
+                  const Tab(text: 'Latest', height: 44),
                   for (final day in days)
                     Tab(text: day.substring(0, 3), height: 44),
                 ],
@@ -225,52 +273,13 @@ class _ArchiveScreenState extends State<ArchiveScreen>
       ),
       body: Column(
         children: [
-          Container(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.md,
-              AppSpacing.sm,
-              AppSpacing.md,
-              AppSpacing.sm,
-            ),
-            decoration: const BoxDecoration(
-              color: AppColors.background,
-              border: Border(bottom: BorderSide(color: AppColors.outline)),
-            ),
-            child: TextField(
-              controller: _searchController,
-              decoration: InputDecoration(
-                hintText: 'Search shows and episodes',
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: _searchQuery.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.clear),
-                        tooltip: 'Clear search',
-                        onPressed: () {
-                          setState(() {
-                            _searchController.clear();
-                            _searchQuery = '';
-                            _isSearching = false;
-                          });
-                        },
-                      )
-                    : null,
-              ),
-              onChanged: (value) {
-                setState(() {
-                  _searchQuery = value;
-                  _isSearching = value.isNotEmpty;
-                });
-                if (value.isNotEmpty) {
-                  widget.onRequestAllDays?.call();
-                }
-              },
-            ),
-          ),
           FutureBuilder<List<ListeningProgress>>(
             key: ObjectKey(widget.storageService),
             future: _recentProgress,
             builder: (context, snapshot) {
-              if (_isSearching) return const SizedBox.shrink();
+              if (_searchOpen || MediaQuery.sizeOf(context).height < 460) {
+                return const SizedBox.shrink();
+              }
 
               final unfinished = (snapshot.data ?? const <ListeningProgress>[])
                   .where((p) => !p.isCompleted && p.position > Duration.zero)
@@ -291,7 +300,7 @@ class _ArchiveScreenState extends State<ArchiveScreen>
   }
 
   Widget _buildContinueListening(List<ListeningProgress> progress) {
-    final cardHeight = 48 + MediaQuery.textScalerOf(context).scale(52);
+    final cardHeight = 40 + MediaQuery.textScalerOf(context).scale(46);
     return Container(
       decoration: const BoxDecoration(
         border: Border(bottom: BorderSide(color: AppColors.outline)),
@@ -347,6 +356,7 @@ class _ArchiveScreenState extends State<ArchiveScreen>
       controller: _tabController,
       children: [
         _buildFollowing(theme),
+        Builder(builder: (_) => _buildLatest()),
         for (final day in days) _buildDay(day, theme),
       ],
     );
@@ -402,12 +412,6 @@ class _ArchiveScreenState extends State<ArchiveScreen>
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.md,
             vertical: 8,
-          ),
-          decoration: const BoxDecoration(
-            color: AppColors.surface,
-            border: Border(
-              bottom: BorderSide(color: AppColors.outline),
-            ),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -482,6 +486,90 @@ class _ArchiveScreenState extends State<ArchiveScreen>
     );
   }
 
+  Widget _buildLatest() {
+    final episodes = _index.latest;
+    final loading = widget.loadingDays.isNotEmpty;
+    if (episodes.isEmpty) {
+      if (loading) return const Center(child: CircularProgressIndicator());
+      if (_hasMissingDays) {
+        return ArchiveRetry(onRetry: widget.onRequestAllDays, empty: true);
+      }
+      return _buildEmptyArchive(const Text('No recorded sets yet'),
+          loadAllDays: true);
+    }
+    return Column(children: [
+      if (loading) const LinearProgressIndicator(minHeight: 2),
+      if (_hasMissingDays) ArchiveRetry(onRetry: widget.onRequestAllDays),
+      Expanded(
+          child: _withRefresh(
+        ListView.builder(
+          physics: const AlwaysScrollableScrollPhysics(),
+          itemCount: episodes.length,
+          itemBuilder: (context, index) {
+            final episode = episodes[index];
+            final show = _index.shows[episode.show] ??
+                Show(name: episode.show, episodes: [episode]);
+            return ShowListItem(
+              key: ValueKey(episode.id),
+              show: show,
+              recording: episode,
+              onTap: () => _openShow(show),
+              playback: _playButton(episode, show),
+            );
+          },
+        ),
+        loadAllDays: true,
+      )),
+    ]);
+  }
+
+  /// Keep the browser open. The mini player (or desktop player) reflects
+  /// changes immediately without navigating away from the selected tab.
+  Widget _playButton(Episode episode, Show show, {bool latest = false}) {
+    final player = widget.playerService;
+    return ListenableBuilder(
+      listenable: player,
+      builder: (context, _) {
+        final current = player.currentEpisode?.id == episode.id;
+        final busy = current && player.isLoading;
+        final playing = current && player.isPlaying && !player.hasError;
+        final label = latest
+            ? 'latest from ${show.name}'
+            : '${episode.title} ${episode.dateLabel ?? ''}'.trim();
+        return IconButton(
+          tooltip:
+              busy ? 'Loading $label' : '${playing ? 'Pause' : 'Play'} $label',
+          onPressed: busy
+              ? null
+              : () async {
+                  if (current &&
+                      !player.hasError &&
+                      !player.isEpisodeRestored) {
+                    await player.togglePlayPause();
+                  } else {
+                    await player.playEpisode(episode,
+                        showEpisodes: show.episodes);
+                  }
+                  if (!context.mounted ||
+                      player.currentEpisode?.id != episode.id ||
+                      !player.hasError) {
+                    return;
+                  }
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                      content:
+                          Text('Could not play this episode. Try again.')));
+                },
+          icon: busy
+              ? const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2))
+              : Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  color: AppColors.signal, size: 28),
+        );
+      },
+    );
+  }
+
   Widget _buildFollowing(ThemeData theme) {
     final shows = <String, Show>{};
     final episodes = <String, Episode>{};
@@ -517,7 +605,7 @@ class _ArchiveScreenState extends State<ArchiveScreen>
               Text('No followed shows yet', style: theme.textTheme.titleMedium),
               const SizedBox(height: AppSpacing.xs),
               Text(
-                'Tap Follow on any show to see its latest episodes here.',
+                'Tap + on any show to see its latest episodes here.',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodyMedium,
               ),
@@ -683,8 +771,12 @@ class _ArchiveScreenState extends State<ArchiveScreen>
   }
 
   Widget _buildShowRow(Show show, {String? dayLabel}) {
+    final latest = _index.shows[show.id] ?? show;
     return ShowListItem(
-      show: show,
+      show: latest,
+      playback: latest.episodes.isEmpty
+          ? null
+          : _playButton(latest.episodes.first, latest, latest: true),
       dayLabel: dayLabel,
       isFollowed: widget.storageService.isShowFollowedSync(show.id),
       onToggleFollow: () => widget.storageService.toggleFollowShow(show.id),
@@ -731,52 +823,45 @@ class _ContinueListeningCard extends StatelessWidget {
         : progress.formattedPosition;
 
     return SizedBox(
-      width: 236,
+      width: (MediaQuery.sizeOf(context).width - 32).clamp(220.0, 330.0),
       child: Material(
         color: AppColors.surface,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(AppRadii.md)),
-          side: BorderSide(color: AppColors.outlineStrong),
-        ),
+        borderRadius: BorderRadius.circular(14),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.sm),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  episode.show.toUpperCase(),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.kicker(
-                      size: 10, color: AppColors.textSecondary),
-                ),
-                Text(
-                  episode.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: textTheme.titleMedium,
-                ),
-                Text(
-                  progressLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: textTheme.labelSmall,
-                ),
-                LinearProgressIndicator(
-                  value: progress.progressPercentage,
-                  minHeight: 3,
-                  color: AppColors.signal,
-                  backgroundColor: AppColors.outline,
-                  borderRadius:
-                      const BorderRadius.all(Radius.circular(AppRadii.xs)),
-                ),
-              ],
-            ),
-          ),
+              padding: const EdgeInsets.all(10),
+              child: Row(children: [
+                PlayerHeroCover(name: episode.show, size: 54),
+                const SizedBox(width: 12),
+                Expanded(
+                    child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                      Text(episode.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.titleMedium),
+                      Text(progressLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.bodySmall),
+                      const SizedBox(height: 6),
+                      LinearProgressIndicator(
+                          value: progress.progressPercentage,
+                          minHeight: 3,
+                          color: AppColors.signal,
+                          backgroundColor: AppColors.outline),
+                    ])),
+                const SizedBox(width: 12),
+                const CircleAvatar(
+                    radius: 18,
+                    backgroundColor: AppColors.signal,
+                    child: Icon(Icons.play_arrow_rounded,
+                        color: AppColors.onSignal)),
+              ])),
         ),
       ),
     );

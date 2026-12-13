@@ -56,7 +56,10 @@ void main() {
     await tester.tap(find.text('Save'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.byTooltip('Saved moments'));
+    await tester.tap(find.byTooltip('Player options'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('Saved moments'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Great track'), findsOneWidget);
@@ -93,7 +96,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     expect(player.skips, [
       const Duration(seconds: -10),
-      const Duration(seconds: 30),
+      const Duration(seconds: 10),
     ]);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
@@ -121,7 +124,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Archive'));
     await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Search shows and episodes'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Saved mix');
+    await tester.pumpAndSettle();
+    expect(find.text('Saved mix'), findsOneWidget);
     for (final shortcut in [
       LogicalKeyboardKey.space,
       LogicalKeyboardKey.arrowLeft,
@@ -214,7 +221,7 @@ void main() {
         expect(player.currentEpisode?.id, episode.id);
         expect(player.position, const Duration(minutes: 12));
         expect(player.duration, const Duration(minutes: 58));
-        expect(find.text(episode.title), findsOneWidget);
+        expect(find.text(episode.title.toUpperCase()), findsOneWidget);
 
         await tester.pump(const Duration(seconds: 5));
         expect((await storage.getProgress(episode.id))?.lastPlayed, lastPlayed);
@@ -313,6 +320,8 @@ void main() {
     expect(find.text(unstarted.title), findsNothing);
     expect(find.text('Old metadata'), findsNothing);
 
+    await tester.tap(find.byTooltip('Search shows and episodes'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Current');
     await tester.pumpAndSettle();
     expect(shelf, findsNothing);
@@ -420,7 +429,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(find.byType(FullPlayer), findsOneWidget);
-    expect(find.text('Offline mix'), findsOneWidget);
+    expect(find.text('OFFLINE MIX'), findsOneWidget);
     expect(find.text("Can't reach Bassdrive"), findsNothing);
     expect(find.text('Switch to live'), findsNothing);
   });
@@ -442,16 +451,16 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byType(FullPlayer), findsOneWidget);
-    expect(find.text(api.nowPlaying!), findsOneWidget);
+    expect(find.text(api.nowPlaying!.toUpperCase()), findsOneWidget);
 
     await tester.tap(find.byIcon(Icons.play_arrow));
     await tester.pumpAndSettle();
     expect(find.text('Bassdrive live'), findsOneWidget);
-    expect(find.text(api.nowPlaying!), findsOneWidget);
+    expect(find.text(api.nowPlaying!.toUpperCase()), findsOneWidget);
 
     api.nowPlaying = 'Next show - hosted by DJ B';
     await tester.pump(const Duration(minutes: 2));
-    expect(find.text(api.nowPlaying!), findsOneWidget);
+    expect(find.text(api.nowPlaying!.toUpperCase()), findsOneWidget);
 
     api.nowPlaying = null;
     await tester.pump(const Duration(minutes: 2));
@@ -469,11 +478,11 @@ void main() {
     await tester.pumpAndSettle();
     await player.playLiveStream('https://example.com/live');
     await tester.pump();
-    expect(find.text('Scheduled show'), findsOneWidget);
+    expect(find.text('SCHEDULED SHOW'), findsOneWidget);
 
     player.emitIcyTitle('First live mix');
     await tester.pump();
-    expect(find.text('First live mix'), findsOneWidget);
+    expect(find.text('FIRST LIVE MIX'), findsOneWidget);
 
     await tester.tap(find.text('Archive'));
     await tester.pump();
@@ -881,6 +890,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Archive'));
     await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Search shows and episodes'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'mix');
     await tester.pumpAndSettle();
     expect(find.byType(EpisodeListItem), findsOneWidget);
@@ -1046,6 +1057,115 @@ void main() {
     expect(detail.show.episodes, hasLength(2));
   });
 
+  testWidgets(
+      'one-tap play keeps Archive open and passes the ordered show to the queue',
+      (tester) async {
+    const name = 'Night shift';
+    final older = _archiveEpisode('[2026.11.01] Older', name, 'old');
+    final newer = _archiveEpisode('[2026.11.08] Newer', name, 'new');
+    final other = _archiveEpisode('[2026.11.04] Guest', 'Day shift', 'guest');
+    final api = _PendingApiService();
+    api._completer
+        .complete(ApiResponse(live: 'https://example.com/live', archive: {
+      'Monday': ArchiveDay(day: 'Monday', shows: [
+        Show(name: name, episodes: [older, newer]),
+        Show(name: 'No recordings', episodes: []),
+      ]),
+      'Tuesday': ArchiveDay(day: 'Tuesday', shows: [
+        Show(name: name, episodes: [older]),
+        Show(name: other.show, episodes: [other]),
+      ]),
+    }));
+    final player = _FakeAudioPlayerService();
+    await tester.pumpWidget(_archiveTestApp(api, player: player));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Play latest from No recordings'), findsNothing);
+    final play = find.byTooltip('Play latest from $name');
+    await tester.tap(play);
+    await tester.pumpAndSettle();
+    expect(player.currentEpisode, same(newer));
+    expect(player.lastShow, [newer, older]);
+    expect(find.byType(ShowDetailScreen), findsNothing);
+    expect(find.byType(MiniPlayer), findsOneWidget);
+    await tester.tap(play);
+    await tester.pumpAndSettle();
+    expect(player.playPauseCalls, 1);
+    expect(player.episodeStarts, 1);
+
+    await tester.tap(find.text('Latest'));
+    await tester.pumpAndSettle();
+    expect(
+        tester
+            .widgetList<ShowListItem>(find.byType(ShowListItem))
+            .map((row) => row.recording),
+        [newer, other, older]);
+    await tester.tap(find.byTooltip('Play Older 1 November 2026'));
+    await tester.pumpAndSettle();
+    expect(player.currentEpisode, same(older));
+    expect(player.episodeStarts, 2);
+    await tester.tap(find.text(name).first);
+    await tester.pumpAndSettle();
+    expect(
+        tester
+            .widget<ShowDetailScreen>(find.byType(ShowDetailScreen))
+            .show
+            .episodes,
+        [newer, older]);
+    expect(player.episodeStarts, 2);
+  });
+
+  testWidgets(
+      'Latest loads remaining days on demand and keeps playable results during retry',
+      (tester) async {
+    final api = _V2ProgressiveApiService(
+      updated: DateTime.utc(2026, 12, 3),
+      days: _archiveResponse({'Monday': 'Early', 'Friday': 'Late'}).archive,
+      failingDaysOnce: {'Friday'},
+    );
+    await tester.pumpWidget(_archiveTestApp(api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    expect(api.dayFetchCalls, ['Monday']);
+    await tester.tap(find.text('Latest'));
+    await tester.pumpAndSettle();
+    expect(api.dayFetchCalls, ['Monday', 'Friday']);
+    expect(find.byTooltip('Play Early mix'), findsOneWidget);
+    await tester.tap(find.text('Retry missing days'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Play Late mix'), findsOneWidget);
+    expect(api.dayFetchCalls, ['Monday', 'Friday', 'Friday']);
+  });
+
+  testWidgets(
+      'wide Archive shows a single full player and collapses back to the mini player',
+      (tester) async {
+    PlatformUtils.debugIsDesktopOverride = true;
+    addTearDown(() => PlatformUtils.debugIsDesktopOverride = null);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 800);
+    addTearDown(tester.view.reset);
+    final data = _archiveResponse({'Monday': 'Night shift'});
+    final player = _FakeAudioPlayerService();
+    await tester.pumpWidget(
+        _archiveTestApp(_RefreshApiService(data, data), player: player));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Play latest from Night shift'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FullPlayer, skipOffstage: false), findsOneWidget);
+    expect(find.byType(MiniPlayer), findsNothing);
+    expect(find.text('NIGHT SHIFT MIX'), findsOneWidget);
+    tester.view.physicalSize = const Size(900, 720);
+    await tester.pumpAndSettle();
+    expect(find.byType(FullPlayer), findsNothing);
+    expect(find.byType(MiniPlayer), findsOneWidget);
+    expect(player.episodeStarts, 1);
+  });
+
   testWidgets('Play latest starts the newest valid date from a saved show',
       (tester) async {
     const name = 'Xposure';
@@ -1198,7 +1318,7 @@ void main() {
       await tester.tap(find.text(mix.name));
       await tester.pumpAndSettle();
       expect(find.byType(FullPlayer), findsOneWidget);
-      expect(find.text(mix.name), findsOneWidget);
+      expect(find.text(mix.name.toUpperCase()), findsOneWidget);
       expect(player.episodeStarts, 1);
     }
   });
@@ -1293,6 +1413,8 @@ void main() {
     await tester.pumpWidget(_archiveTestApp(api, player: player));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Search shows and episodes'));
     await tester.pumpAndSettle();
     final search = find.byType(TextField);
     await tester.enterText(search, 'no match');
@@ -1510,6 +1632,8 @@ void main() {
 
     // Open Archive, enter a search query, switch to Radio, and return to Archive.
     await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Search shows and episodes'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Night');
     await tester.pumpAndSettle();
@@ -1908,6 +2032,7 @@ class _FakeAudioPlayerService extends ChangeNotifier with FakePlayerQueue {
   Episode? currentEpisode;
 
   int episodeStarts = 0;
+  List<Episode>? lastShow;
 
   @override
   bool isLive = false;
@@ -1959,6 +2084,7 @@ class _FakeAudioPlayerService extends ChangeNotifier with FakePlayerQueue {
   }) async {
     isLive = false;
     currentEpisode = episode;
+    lastShow = showEpisodes;
     episodeStarts++;
     notifyListeners();
   }
