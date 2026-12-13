@@ -39,6 +39,38 @@ void main() {
     }
   });
 
+  test('the star field continues behind the status bar on notched phones',
+      () async {
+    const inset = 62;
+    const size = Size(402, 348);
+    final width = size.width.toInt();
+    for (final name in ['Full Circle Show - Russ T', 'Translation Sound']) {
+      final recorder = ui.PictureRecorder();
+      HorizonPainter(ShowArt.forName(name), false, inset.toDouble())
+          .paint(Canvas(recorder), size);
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(width, inset);
+      final pixels = (await image.toByteData())!;
+      image.dispose();
+      picture.dispose();
+
+      // The sky gradient is uniform across a row. Stars should add
+      // highlights well above the bottom edge of the safe area.
+      var rowsWithStars = 0;
+      for (var y = 0; y < inset - 8; y++) {
+        final row = y * width * 4;
+        final sky = pixels.getUint8(row);
+        for (var x = 1; x < width; x++) {
+          if (pixels.getUint8(row + x * 4) > sky + 20) {
+            rowsWithStars++;
+            break;
+          }
+        }
+      }
+      expect(rowsWithStars, greaterThan(0), reason: name);
+    }
+  });
+
   testWidgets('thumbnail and player share a seed and repaint on layout changes',
       (tester) async {
     Future<HorizonPainter> cover(String name,

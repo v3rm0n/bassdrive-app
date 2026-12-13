@@ -23,7 +23,7 @@ class HorizonPainter extends CustomPainter {
         bounds,
         Paint()
           ..shader = ui.Gradient.linear(
-            Offset(0, topInset),
+            Offset.zero,
             Offset(0, topInset + height * .78),
             [p.near, p.far, p.sky, p.horizon],
             const [0, .33, .66, 1],
@@ -39,7 +39,10 @@ class HorizonPainter extends CustomPainter {
       canvas.translate(1000, 0);
       canvas.scale(-1, 1);
     }
-    final scene = _Scene(canvas, art, thumbnail, height / size.width);
+    // Scene coordinates start below the notch. The sky extends above that
+    // origin so the status bar doesn't cut off the stars or aurora.
+    final scene = _Scene(canvas, art, thumbnail, height / size.width,
+        skyTop: -1000 * topInset / height);
     switch (art.scene) {
       case Horizon.city:
         scene.city();
@@ -57,16 +60,21 @@ class HorizonPainter extends CustomPainter {
     canvas.restore();
 
     if (!thumbnail) {
-      const shade = LinearGradient(
+      final shade = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [
+        colors: const [
           Color(0xbb151413),
           Colors.transparent,
           Colors.transparent,
           AppColors.background
         ],
-        stops: [0, .38, .68, 1],
+        stops: [
+          0,
+          (topInset + height * .38) / size.height,
+          (topInset + height * .68) / size.height,
+          1
+        ],
       );
       canvas.drawRect(bounds, Paint()..shader = shade.createShader(bounds));
     }
@@ -80,7 +88,8 @@ class HorizonPainter extends CustomPainter {
 }
 
 class _Scene {
-  _Scene(this.canvas, ShowArt art, this.small, this.aspect)
+  _Scene(this.canvas, ShowArt art, this.small, this.aspect,
+      {required this.skyTop})
       : p = art.palette,
         random = Random(art.seed);
 
@@ -89,6 +98,7 @@ class _Scene {
   final Random random;
   final bool small;
   final double aspect;
+  final double skyTop;
   final _paint = Paint();
 
   double between(double a, double b) => a + random.nextDouble() * (b - a);
@@ -140,7 +150,7 @@ class _Scene {
   void stars() {
     if (small) return;
     for (var i = 0; i < 115; i++) {
-      final x = between(0, 1000), y = between(0, 480);
+      final x = between(0, 1000), y = between(skyTop, 480);
       final r = between(.6, 2.4);
       canvas.drawCircle(Offset(x, y), r, fill(p.sun.withAlpha(180)));
       if (i % 18 == 0) {
@@ -293,27 +303,30 @@ class _Scene {
   void aurora() {
     final x = between(600, 749);
     stars();
-    // Build soft curtains of light from overlapping translucent paths.
+    // Fade each ribbon along its own contour. Stacking faint rectangular
+    // gradients left a horizontal band where their transparency changed.
     for (var j = 0; j < 3; j++) {
       final light = j == 2 ? p.glow : p.sky;
-      final layers = small ? 3 : 12;
-      for (var i = 0; i < layers; i++) {
-        final t = i / layers;
-        final ribbon = curve((u) =>
-            310 +
+      final vertices = <Offset>[];
+      final colors = <Color>[];
+      final steps = small ? 64 : 260;
+      for (var i = 0; i <= steps; i++) {
+        final u = i * 1000 / steps;
+        final base = 310 +
             j * 59 +
             91 * sin(.005 * u + j * .5) +
             62 * cos(.0072 * u + 1.6) +
-            u * .056 -
-            t * (115 + 64 * cos(u * .023) + 35 * sin(u * .057)))
-          ..lineTo(1000, 0)
-          ..lineTo(0, 0)
-          ..close();
-        canvas.drawPath(
-            ribbon,
-            gradient(80, 400,
-                [light.withAlpha(0), light.withAlpha((155 / layers).round())]));
+            u * .056;
+        final length = 190 + 88 * cos(u * .023) + 52 * sin(u * .057);
+        vertices.add(Offset(u, base - length));
+        vertices.add(Offset(u, base));
+        colors.add(light.withAlpha(0));
+        colors.add(light.withAlpha(114));
       }
+      final ribbon =
+          ui.Vertices(ui.VertexMode.triangleStrip, vertices, colors: colors);
+      canvas.drawVertices(ribbon, BlendMode.modulate, fill(Colors.white));
+      ribbon.dispose();
     }
     canvas.drawOval(
         Rect.fromCenter(
