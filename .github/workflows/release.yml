@@ -316,6 +316,14 @@ jobs:
         run: |
           python -c 'import tomllib; print("version=" + tomllib.load(open("mise.toml", "rb"))["tools"]["flutter"]["version"])' >> "$GITHUB_OUTPUT"
 
+      - name: Ensure unzip is available for Flutter setup
+        shell: bash
+        run: |
+          if ! command -v unzip >/dev/null; then
+            choco install unzip --yes --no-progress
+          fi
+          command -v unzip
+
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
