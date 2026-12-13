@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bassdrive · Bottom navigation concepts</title>
+<style>
+@font-face { font-family: Display; src: url(../assets/google_fonts/BigShoulders-Black.ttf) }
+@font-face { font-family: Instrument; src: url(../assets/google_fonts/InstrumentSans-Bold.ttf); font-weight: 700 }
+:root {
+  color-scheme: light dark;
+  --signal: #ffce48;
+  --paper: #fff9ed;
+  --charcoal: #151413;
+  --dim: #c4bfb7;
+  --rule: var(--border, #8885);
+}
+* { box-sizing: border-box }
+body { margin: 0; color: var(--foreground, CanvasText); font: 14px/1.45 var(--font-sans, system-ui) }
+main { max-width: 720px; margin: auto }
+button { cursor: pointer; color: inherit; background: none; border: 0; font: inherit; padding: 0; touch-action: manipulation }
+button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px }
+header, section { display: flex; align-items: center; gap: 20px; justify-content: space-between }
+header { font-size: 13px; padding: 2px 0 12px }
+header p { margin: 0 }
+.switch { display: flex; padding: 3px; border: 1px solid var(--rule); border-radius: 10px; flex: none }
+.switch button { border-radius: 7px; padding: 6px 12px; font-size: 12px; font-weight: 600 }
+.switch [aria-pressed=true] { color: var(--background, Canvas); background: var(--foreground, CanvasText) }
+section { border-top: 1px solid var(--rule); padding: 18px 0 }
+section:last-child { padding-bottom: 0 }
+.copy { flex: 1; min-width: 0; max-width: 252px }
+h2 { margin: 0 0 6px; font-size: 19px; line-height: 1.25; letter-spacing: -.5px }
+.copy p { margin: 0; font-size: 13px; text-wrap: pretty; color: color-mix(in srgb, currentColor 77%, transparent) }
+.demo { container-type: inline-size; width: min(402px, 61%); flex: none }
+.phone {
+  position: relative; overflow: hidden; border-radius: 1.2em 1.2em 3.2em 3.2em;
+  font: 700 2.48756cqw/1 Instrument, sans-serif; color: var(--paper); background: var(--charcoal);
+  box-shadow: 0 0 0 1px #8884;
+}
+.phone::after { content: ''; display: block; width: 12.6em; height: .45em; background: #fff9edb8; margin: 1.4em auto .85em; border-radius: 1em }
+.context { position: relative; height: 8.35em; overflow: hidden }
+#compare .archive { clip-path: inset(80.4% 0 0) }
+.context img { display: block; position: absolute; width: 100%; bottom: -10.2em; pointer-events: none }
+[data-tab="0"] .archive, [data-tab]:not([data-tab="0"]) .radio { display: none }
+nav { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); height: 7em; border-top: 1px solid #383532 }
+nav button {
+  position: relative; display: flex; flex-direction: column; justify-content: center;
+  align-items: center; gap: .55em; color: var(--dim); transition: color 140ms;
+}
+nav .label { font-size: 1.16em }
+nav svg.icon { height: 2.35em; width: 2.35em }
+nav [aria-current] { color: var(--signal) }
+nav button:hover { color: var(--paper) }
+.indicator {
+  position: absolute; pointer-events: none; width: 25%; height: 100%;
+  transform: translateX(calc(var(--tab) * 100%)); transition: transform 260ms cubic-bezier(.22,.75,.22,1);
+}
+
+/* The ticks and the needle share the same four equal divisions as the buttons. */
+.dial { background: linear-gradient(#242321, #151413 88%); border-color: #514d47 }
+.scale { position: absolute; width: 100%; height: 2.2em; top: .65em; color: #a9a49d }
+.dial .indicator { background: radial-gradient(ellipse at 50% 12%, #ffce4826, transparent 64%) }
+.dial .indicator::before {
+  content: ''; display: block; margin: auto; width: 1.2em; height: 3.2em; background: var(--signal);
+  clip-path: polygon(0 0,100% 0,60% 26%,60% 100%,40% 100%,40% 26%);
+}
+.dial .label { font: 1.94em/1 Display, Impact, sans-serif; text-transform: uppercase; transform: skew(-6deg) scaleX(.9) }
+.dial button { padding-top: 2.9em }
+
+/* Each preset is one target, including its number and icon. */
+.keys { padding: .8em 1em 0; gap: .5em; background: var(--charcoal); border: 0; height: 7em }
+.keys button {
+  background: linear-gradient(#33312e, #242321); border-radius: .6em; color: #e1dcd3;
+  box-shadow: inset 0 1px #ffffff30, 0 2px #080807; transition: transform 140ms, background 140ms;
+}
+.keys .index { position: absolute; top: .78em; left: .85em; font-size: .92em; opacity: .66; font-variant-numeric: tabular-nums }
+.keys button::after { content: ''; position: absolute; top: .85em; right: .8em; width: 1.4em; height: .3em; background: #11100f; border-radius: 1px; box-shadow: 0 1px #ffffff12 }
+.keys [aria-current] { background: var(--signal); color: #1a1405; box-shadow: inset 0 2px #e6bc2e; transform: translateY(1px) }
+.keys [aria-current]::after { background: #1a1405 }
+.keys button:active { transform: translateY(2px) }
+.keys button:not([aria-current]):hover { background: #3d3935 }
+
+/* The sun travels behind the foreground ridge. Only the selected glyph moves. */
+.horizon { isolation: isolate; height: 7em; border: 0; background: linear-gradient(#151413, #472115 53%, #151413 62%) }
+.horizon .indicator { background: radial-gradient(ellipse 50% 60% at 50% 62%, #ff762680, transparent) }
+.sun { width: 4.7em; height: 4.7em; margin: .45em auto 0; border-radius: 50%; background: linear-gradient(#ffeb98, #ffce48 54%, #ff8429) }
+.ridges { position: absolute; bottom: 0; width: 100%; height: 4.1em; pointer-events: none }
+.horizon button { gap: 1.5em; padding-top: .8em }
+.horizon .icon { color: #fff9ed; transition: transform 200ms }
+.horizon [aria-current] .icon { color: #23170d; transform: translateY(-.18em) }
+.horizon [aria-current]:hover, .dial [aria-current]:hover { color: var(--signal) }
+
+#detail { display: none }
+#example { display: contents }
+.full #detail { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; border-top: 1px solid var(--rule); padding-top: 16px }
+.full #compare { display: none }
+#choices { display: grid; gap: 6px; flex: 1 }
+#choices button { text-align: left; font-weight: 600; padding: 12px; border-radius: 8px; border: 1px solid transparent }
+#choices [aria-pressed=true] { border-color: var(--rule); background: var(--secondary, #8882) }
+#detail .demo { width: min(54%, 352px) }
+#detail .phone { border-radius: 3.2em }
+#detail .context { height: 77.2em }
+.library { display: none }
+#detail :is([data-tab="2"],[data-tab="3"]) .library {
+  display: block; position: absolute; inset: 0 0 7em; background: var(--charcoal); padding-top: 7.5em;
+}
+.library h3 { margin: 0 0 .65em .4em; font: 4em/1 Display, Impact, sans-serif; text-transform: uppercase }
+.track { display: flex; gap: 1.4em; align-items: center; padding: 1.6em; border-top: 1px solid #383532 }
+.track b { font: 2em Display, Impact, sans-serif; padding: .5em; background: #302e2b; border-radius: .25em }
+.track span { flex: 1; font-size: 1.45em }
+.track small { display: block; color: #a9a49d; font-weight: 400; margin-top: .6em }
+.track svg { width: 2em; color: var(--signal) }
+@media (max-width: 580px) {
+  header { gap: 8px; font-size: 12px }
+  .switch button { padding: 6px 8px }
+  main { max-width: 402px }
+  section, .full #detail { flex-direction: column; gap: 12px }
+  .copy, .demo, #detail .demo { width: 100%; max-width: none }
+  h2 { font-size: 17px; margin-bottom: 3px }
+  #choices { display: flex; width: 100% }
+  #choices button { text-align: center; flex: 1; padding: 8px 2px; font-size: 12px }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important } }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <p id="hint">Tap any tab to switch all three menus.</p>
+  <div class="switch" role="group" aria-label="Preview layout">
+    <button aria-pressed="true">Compare</button><button aria-pressed="false">In app</button>
+  </div>
+</header>
+<div id="compare"></div>
+<div id="detail">
+  <div id="choices" role="group" aria-label="Menu design"></div>
+  <div id="example"></div>
+</div>
+<template id="preview">
+  <div class="demo">
+    <div class="phone">
+      <div class="context" aria-hidden="true">
+        <img class="archive" alt="" src="../screenshots/IMAGE2.PNG">
+        <img class="radio" alt="" src="../screenshots/IMAGE4.PNG">
+        <div class="library"></div>
+      </div>
+      <nav></nav>
+    </div>
+  </div>
+</template>
+<script>
+const designs = [
+  ['dial', 'Tuning dial', 'A yellow needle slides along the scale. The slanted labels borrow their shape from the Bassdrive wordmark.'],
+  ['keys', 'Preset keys', 'Four numbered keys sit beneath the player. The selected key sinks in and turns signal yellow.'],
+  ['horizon', 'Sunset', 'The sun follows your selection across the mountains. The active icon rises above the ridgeline.']
+];
+const tabs = ['Radio', 'Archive', 'Favourites', 'Downloads'];
+const symbols = [
+  '<path stroke-width="2.7" d="M3 10v4m4.5-8v12M12 2v20m4.5-15v10M21 10v4"/>',
+  '<rect x="6" y="3" width="15" height="15" rx="2"/><path d="M3 7v12a2 2 0 0 0 2 2h12m-3-9V7h3"/><circle cx="12.5" cy="12.5" r="1.7" fill="currentColor"/>',
+  '<path d="M12 21 3.9 13A5.9 5.9 0 0 1 12 4.5 5.9 5.9 0 0 1 20.1 13Z"/>',
+  '<path d="M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3"/>'
+];
+function icon(index) {
+  return `<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${symbols[index]}</svg>`;
+}
+const scale = Array.from({length: 81}, (_, i) => {
+  const height = i % 10 === 0 ? 20 : i % 5 === 0 ? 14 : i % 2 === 0 ? 9 : 5;
+  return `<path d="M${1+i*5} 0v${height}" opacity="${height/26+.15}"/>`;
+}).join('');
+function landscape() {
+  const colours = ['#ac4823', '#6f2a17', '#151413'];
+  return colours.map((fill, layer) => {
+    const points = Array.from({length: 403}, (_, x) => {
+      const valley = (1 - Math.cos(x * Math.PI / 50.25)) / 2;
+      const y = 2 + layer*5 + valley*(7-layer*1.5) + Math.sin(x*.09+layer*2)*2
+        + Math.sin(x*.24+layer)*1.2 + Math.cos(x*7.7)*.7;
+      return `${x},${y.toFixed(1)}`;
+    });
+    return `<polygon points="0,41 ${points.join(' ')} 402,41" fill="${fill}"/>`;
+  }).join('');
+}
+const decorations = {
+  dial: `<svg aria-hidden="true" class="scale" viewBox="0 0 402 22" stroke="currentColor" stroke-width="1.3">${scale}</svg><div class="indicator"></div>`,
+  keys: '',
+  horizon: `<div class="indicator"><div class="sun"></div></div><svg aria-hidden="true" class="ridges" viewBox="0 0 402 41">${landscape()}</svg>`
+};
+const compare = document.querySelector('#compare');
+const choices = document.querySelector('#choices');
+const example = document.querySelector('#example');
+const menus = [];
+let design = 0;
+for (const [index, [style, title, caption]] of designs.entries()) {
+  const section = document.createElement('section');
+  section.innerHTML = `<div class="copy"><h2>${title}</h2><p>${caption}</p></div>`;
+  const demo = document.querySelector('#preview').content.firstElementChild.cloneNode(true);
+  const nav = demo.querySelector('nav');
+  nav.className = style;
+  nav.setAttribute('aria-label', title);
+  nav.innerHTML = decorations[style];
+  tabs.forEach((tab, i) => {
+    const button = document.createElement('button');
+    if (style === 'keys') button.innerHTML = `<span aria-hidden="true" class="index">0${i+1}</span>`;
+    if (style !== 'dial') button.innerHTML += icon(i);
+    button.innerHTML += `<span class="label">${tab}</span>`;
+    button.onclick = () => { design = index; select(i); };
+    nav.append(button);
+  });
+  section.append(demo);
+  compare.append(section);
+  menus.push(demo);
+  const choice = document.createElement('button');
+  choice.textContent = title;
+  choice.onclick = () => showDesign(index);
+  choices.append(choice);
+}
+
+function select(index) {
+  for (const demo of menus) {
+    demo.dataset.tab = index;
+    demo.style.setProperty('--tab', index);
+    demo.querySelectorAll('button').forEach((button, i) => {
+      if (i === index) button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
+    });
+  }
+  if (index >= 2) {
+    const shows = ['The Prague Connection', 'Translation Sound', 'Subfactory Show', 'Rinse N Wash'];
+    const tracks = shows.slice(0, index === 2 ? 4 : 2).map((show, i) =>
+      `<div class="track"><b>${16-i*2}</b><span>${show}<small>${16-i*2} November 2026</small></span>${icon(index)}</div>`);
+    for (const demo of menus) demo.querySelector('.library').innerHTML = `<h3>${tabs[index]}</h3>${tracks.join('')}`;
+  }
+}
+function showDesign(index) {
+  design = index;
+  for (const [i, demo] of menus.entries()) {
+    choices.children[i].setAttribute('aria-pressed', i === index);
+    (i === index ? example : compare.children[i]).append(demo);
+  }
+}
+const modes = document.querySelectorAll('.switch button');
+modes.forEach((mode, i) => mode.onclick = () => {
+  document.querySelector('main').classList.toggle('full', i === 1);
+  modes.forEach(button => button.setAttribute('aria-pressed', button === mode));
+  document.querySelector('#hint').textContent = i ? 'Switch designs or tap a bottom tab.' : 'Tap any tab to switch all three menus.';
+  if (i) showDesign(design);
+  else menus.forEach((demo, j) => compare.children[j].append(demo));
+});
+select(1);
+</script>
+</main>
+</body>
+</html>
