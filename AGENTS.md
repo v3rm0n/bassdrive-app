@@ -180,13 +180,13 @@ final downloads = DownloadService();
 
 ### Theme
 - Dark theme only
-- Aubergine surfaces, amp-yellow actions, on-air red for live state (`lib/ui/theme/app_theme_tokens.dart`)
+- Charcoal surfaces, signal-yellow actions, on-air red for live state (`lib/ui/theme/app_theme_tokens.dart`)
 - Big Shoulders (display) and Instrument Sans (UI), bundled in `assets/google_fonts/`; runtime font fetching is disabled so the app renders the same offline. Adding a weight means adding its file there (named `Family-Weight.ttf`, e.g. `InstrumentSans-SemiBold.ttf`)
 - Desktop content is capped to a 960px column (`lib/widgets/readable_width.dart`)
 - Material 3 enabled
 
 ### App Icon
-The icon is the player's speaker cone, drawn by `tool/app_icon/render_icon.swift`. Edit that, then run `tool/app_icon/generate.sh` (macOS + ImageMagick) to regenerate every platform's icon. macOS gets its own squircle with margin and shadow; don't resize the square `assets/icon/icon.png` into the macOS asset catalog.
+The icon is the Shortwave five-bar signal, drawn by `tool/app_icon/render_icon.swift`. Edit that, then run `tool/app_icon/generate.sh` (macOS + Ruby + Flutter) to regenerate every platform's icon. macOS gets its own squircle with margin and shadow; don't resize the square `assets/icon/icon.png` into the macOS asset catalog.
 
 ### README Screenshots
 Regenerate `screenshots/` with:

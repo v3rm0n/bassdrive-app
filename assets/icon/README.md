@@ -1,16 +1,16 @@
-# App icon
+# Shortwave app icon
 
-The icon is the speaker from the player (`lib/ui/player/speaker_cone.dart`):
-an amp-yellow dust cap in a dark cone, on the aubergine booth panel.
+The icon uses the five slanted bars from the Bassdrive wordmark. Its gradient
+runs from pale yellow through signal yellow to sunset orange on charcoal.
 
-It is drawn in code by `tool/app_icon/render_icon.swift`. Edit that file, then
-regenerate every platform's icon (macOS only, needs ImageMagick):
+Edit `tool/app_icon/render_icon.swift`, then regenerate the assets on macOS
+with Swift, Ruby and Flutter installed.
 
 ```bash
 tool/app_icon/generate.sh
 ```
 
-`icon.png` and `icon_foreground.png` here are generated inputs for
-`flutter_launcher_icons` (iOS and Android). macOS, Windows and web icons are
-written directly, since macOS needs its own squircle shape with margin and
-shadow that a resized square can't provide.
+The square icon supplies iOS, Android, Linux, MSIX and media artwork. Android
+also uses the transparent foreground for adaptive icons, themed icons and
+startup. The generator draws the iOS launch mark, web icons, Windows ICO
+and macOS icons separately to preserve their margins and masks.

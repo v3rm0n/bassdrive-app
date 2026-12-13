@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:audio_service/audio_service.dart';
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart' hide PlayerState;
@@ -114,9 +115,9 @@ class AudioPlayerService extends ChangeNotifier {
 
     try {
       final byteData = await rootBundle.load('assets/icon/icon.png');
-      final bytes = byteData.buffer.asUint8List();
+      final bytes = Uint8List.sublistView(byteData);
       _artworkUri = await LocalFileStore.writeTempAssetFile(
-        'bassdrive_artwork.png',
+        'bassdrive_artwork_${sha256.convert(bytes)}.png',
         bytes,
       );
       _artworkPrepared = true;
