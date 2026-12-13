@@ -1,7 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
-import 'package:qr_flutter/qr_flutter.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:flutter/services.dart';
 
 import '../services/sync/app_sync_service.dart';
@@ -21,27 +18,6 @@ class SyncSettingsDialog extends StatefulWidget {
 class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
   final _words = TextEditingController();
   String? _error;
-  bool _reveal = false;
-
-  Future<void> _scan() async {
-    var scanned = false;
-    final code = await showDialog<String>(
-        context: context,
-        builder: (context) => AlertDialog(
-            title: const Text('Scan recovery code'),
-            content: SizedBox(
-              width: 280,
-              height: 280,
-              child: MobileScanner(onDetect: (capture) {
-                final code = capture.barcodes.firstOrNull?.rawValue;
-                if (!scanned && code != null && context.mounted) {
-                  scanned = true;
-                  Navigator.pop(context, code);
-                }
-              }),
-            )));
-    if (mounted && code != null) await _perform(() => _sync.restore(code));
-  }
 
   AppSyncService get _sync => widget.service;
 
@@ -87,7 +63,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
               children: [
                 if (_sync.locked) ...[
                   const Text(
-                      'Unlock your device keyring and try again. Disconnecting discards pending uploads. Keep a copy of your recovery code.'),
+                      'Unlock your device keyring and try again. Disconnecting discards pending uploads. Keep a copy of your sync words.'),
                   StripAction(
                       onPressed: busy ? null : () => _perform(_sync.unlock),
                       label: 'Retry keyring'),
@@ -97,7 +73,6 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
                   const SizedBox(height: 16),
                   TextField(
                     controller: _words,
-                    obscureText: true,
                     enabled: !busy,
                     autocorrect: false,
                     enableSuggestions: false,
@@ -105,34 +80,20 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
                     onSubmitted: (_) =>
                         _perform(() => _sync.restore(_words.text)),
                     decoration: const InputDecoration(
-                        labelText: 'Recovery code or legacy words'),
+                        labelText: 'Your three sync words'),
                   ),
-                  if (!kIsWeb &&
-                      [TargetPlatform.iOS, TargetPlatform.android]
-                          .contains(defaultTargetPlatform))
-                    StripAction(
-                        onPressed: busy ? null : _scan,
-                        icon: const Icon(Icons.qr_code_scanner),
-                        label: 'Scan QR code'),
                 ] else ...[
-                  if (!phrase.startsWith('bd2-')) ...[
+                  if (_sync.usesRecoveryCode) ...[
                     const Text(
-                        'Upgrade this device after syncing all devices. This creates a separate library. Other devices must disconnect and pair again.'),
+                        'This device still syncs with a recovery code. Switch on one device to copy its library to three words. Then disconnect your other devices and restore with those words.'),
                     StripAction(
-                        onPressed: busy ? null : () => _perform(_sync.upgrade),
-                        label: 'Upgrade three-word library'),
-                  ],
-                  const Text(
-                      'Anyone with your code can read and change your library. Keep a private backup.'),
-                  StripAction(
-                      onPressed: () => setState(() => _reveal = !_reveal),
-                      label: _reveal ? 'Hide code' : 'Show pairing code'),
-                  if (_reveal) ...[
-                    Center(
-                        child: QrImageView(
-                            data: phrase,
-                            size: 200,
-                            backgroundColor: Colors.white)),
+                        onPressed:
+                            busy ? null : () => _perform(_sync.switchToWords),
+                        label: 'Switch to three words'),
+                  ] else ...[
+                    const Text(
+                        'Enter these words on your other devices. Anyone with them can read and change your library.'),
+                    const SizedBox(height: 12),
                     SelectableText(phrase,
                         style: Theme.of(context).textTheme.titleLarge),
                     Align(
@@ -143,12 +104,12 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
-                                  content: Text('Recovery code copied')),
+                                  content: Text('Sync words copied')),
                             );
                           }
                         },
                         icon: const Icon(Icons.copy),
-                        label: 'Copy code',
+                        label: 'Copy words',
                       ),
                     ),
                   ],
@@ -175,7 +136,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
                 if (phrase == null && !_sync.locked) ...[
                   StripAction(
                     onPressed: busy ? null : () => _perform(_sync.create),
-                    label: 'Create library',
+                    label: 'Generate words',
                   ),
                   StripAction(
                     color: busy ? null : AppColors.signal,

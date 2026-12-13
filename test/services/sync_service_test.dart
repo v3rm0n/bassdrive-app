@@ -19,10 +19,11 @@ void main() {
     await storage.initialize();
   });
 
-  test('recovery codes recreate the same signing and encryption keys',
-      () async {
+  test('three words recreate the same signing and encryption keys', () async {
     final words = await generateSyncPhrase();
-    expect(words, startsWith('bd2-'));
+    expect(words.split(' '), hasLength(3));
+    await expectLater(
+        NostrSyncCodec.fromPhrase('$words able'), throwsFormatException);
     await expectLater(
         NostrSyncCodec.fromPhrase('${words}0'), throwsFormatException);
     final first = await NostrSyncCodec.fromPhrase(words);
@@ -127,7 +128,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await storage.initialize();
     await storage.addToFavourites('episode-b');
-    await sync.restore(phrase);
+    await sync.restore(phrase.toUpperCase().replaceAll(' ', '  '));
     expect(await storage.getFavouriteIds(), {'episode-a', 'episode-b'});
     expect(await storage.getFollowedShowIds(), {'show-a'});
     expect(await storage.isEpisodeCompleted('episode-a'), isTrue);
@@ -139,27 +140,27 @@ void main() {
     await sync.syncNow();
     await storage.clearAllAppState();
     expect(sync.phrase, isNull);
-    await sync.restore(phrase);
+    await sync.restore(phrase.toUpperCase().replaceAll(' ', '  '));
     expect(await storage.getFavouriteIds(), {'episode-b'});
     expect(await storage.getFollowedShowIds(), {'show-a'});
     expect(await storage.getProgress('episode-a'), isNull);
   });
 
   test(
-      'legacy upgrade moves secrets out of preferences and republishes pending records',
+      'switching a linked code to words preserves records and queues them for upload',
       () async {
-    const words = 'abandon ability able';
+    const code = 'bd2-00000000-00000000-00000000-00000000-84e0c0ea';
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
         'nostr_sync_v1',
         jsonEncode({
           'device': newSyncDeviceId(),
-          'phrase': words,
+          'phrase': code,
           'records': [],
           'pending': {},
         }));
     await storage.initialize();
-    expect(prefs.getString('nostr_sync_v1'), isNot(contains(words)));
+    expect(prefs.getString('nostr_sync_v1'), isNot(contains(code)));
     await storage.addToFavourites('a');
     await storage.followShow('show');
     await storage.markEpisodeCompleted('a');
@@ -173,10 +174,12 @@ void main() {
     final old = storage.syncState!;
     final sync = AppSyncService(storage, relays: []);
     addTearDown(sync.dispose);
-    await sync.upgrade();
+    expect(sync.usesRecoveryCode, isTrue);
+    await sync.switchToWords();
+    expect(sync.usesRecoveryCode, isFalse);
     await storage.initialize();
     final next = storage.syncState!;
-    expect(next.phrase, startsWith('bd2-'));
+    expect(next.phrase.split(' '), hasLength(3));
     expect(next.device, isNot(old.device));
     expect(
         next.pending.keys,
@@ -185,9 +188,10 @@ void main() {
     expect(prefs.getString('nostr_sync_v1'), isNot(contains(next.phrase)));
     final event = await (await NostrSyncCodec.fromPhrase(next.phrase))
         .encode(next.records['progress:b']!);
-    expect(
-        await (await NostrSyncCodec.fromPhrase(words)).decode(event), isNull);
+    expect(await (await NostrSyncCodec.fromStoredPhrase(code)).decode(event),
+        isNull);
     await sync.disconnect();
+    await expectLater(sync.restore(code), throwsFormatException);
     await storage.initialize();
     expect(storage.syncState, isNull);
     expect(
