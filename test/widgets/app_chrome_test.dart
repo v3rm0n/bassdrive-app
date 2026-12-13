@@ -451,16 +451,18 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byType(FullPlayer), findsOneWidget);
-    expect(find.text(api.nowPlaying!.toUpperCase()), findsOneWidget);
+    expect(find.text('FIRST SHOW'), findsOneWidget);
+    expect(find.text('Hosted by DJ A'), findsOneWidget);
 
     await tester.tap(find.byIcon(Icons.play_arrow));
     await tester.pumpAndSettle();
-    expect(find.text('Bassdrive live'), findsOneWidget);
-    expect(find.text(api.nowPlaying!.toUpperCase()), findsOneWidget);
+    expect(find.text('FIRST SHOW'), findsOneWidget);
+    expect(find.text('Hosted by DJ A'), findsOneWidget);
 
     api.nowPlaying = 'Next show - hosted by DJ B';
     await tester.pump(const Duration(minutes: 2));
-    expect(find.text(api.nowPlaying!.toUpperCase()), findsOneWidget);
+    expect(find.text('NEXT SHOW'), findsOneWidget);
+    expect(find.text('Hosted by DJ B'), findsOneWidget);
 
     api.nowPlaying = null;
     await tester.pump(const Duration(minutes: 2));

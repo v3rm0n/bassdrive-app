@@ -14,8 +14,10 @@ import 'package:bassdrive_radio/widgets/episode_list_item.dart';
 import 'package:bassdrive_radio/widgets/full_player.dart';
 import 'package:bassdrive_radio/widgets/mini_player.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/fake_player_queue.dart';
@@ -27,6 +29,11 @@ Future<void> _selectOption(WidgetTester tester, String label) async {
 }
 
 void main() {
+  setUpAll(() async {
+    AppTheme.darkTheme;
+    await GoogleFonts.pendingFonts();
+  });
+
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     await StorageService().initialize();
@@ -70,6 +77,38 @@ void main() {
   });
 
   testWidgets(
+      'Radio fits the show name beside Play and keeps the full host credit',
+      (tester) async {
+    tester.view.physicalSize = const Size(1206, 2622);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    const host = 'DJ One, DJ Two and special guests from the Sunday sessions';
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.darkTheme,
+      home: FullPlayer(
+        playerService: _FakeAudioPlayerService(),
+        storageService: StorageService(),
+        liveStreamUrl: 'https://example.com/live',
+        nowPlaying: 'Drumobsession Dec 8 – Hosted By $host',
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    final title = find.text('DRUMOBSESSION DEC 8');
+    final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: title, matching: find.byType(RichText)));
+    final word = paragraph.getBoxesForSelection(const TextSelection(
+        baseOffset: 0, extentOffset: 'DRUMOBSESSION'.length));
+    expect(word.map((box) => box.top).toSet(), hasLength(1));
+    expect(paragraph.didExceedMaxLines, isFalse);
+    expect(tester.getRect(title).right,
+        lessThan(tester.getRect(find.byIcon(Icons.play_arrow)).left));
+    final credit =
+        tester.renderObject<RenderParagraph>(find.text('Hosted by $host'));
+    expect(credit.didExceedMaxLines, isFalse);
+  });
+
+  testWidgets(
       'compact live poster keeps controls reachable at large text sizes',
       (tester) async {
     tester.view.physicalSize = const Size(320, 568);
@@ -93,6 +132,10 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
+    final title = tester.renderObject<RenderParagraph>(find.descendant(
+        of: find.text('THE VERY LONG TITLE OF A LIVE BROADCAST'),
+        matching: find.byType(RichText)));
+    expect(title.didExceedMaxLines, isFalse);
     final queue = find.byTooltip('Up Next');
     await tester.ensureVisible(queue);
     expect(queue.hitTestable(), findsOneWidget);

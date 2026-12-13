@@ -48,22 +48,32 @@ class PlayerViewState {
     final liveTitle =
         metadata == null || metadata.isEmpty ? slot?.name : metadata;
     final show = episode?.show ?? liveTitle ?? 'Bassdrive';
-    final parts = show.split(RegExp(r'\s+(?:-|with)\s+', caseSensitive: false));
-    final title = episode?.title ?? liveTitle ?? 'Bassdrive live';
+    final hosted = episode == null
+        ? RegExp(r'\s+(?:[-–—]\s+)?hosted\s+by\s+(.+)$', caseSensitive: false)
+            .firstMatch(show)
+        : null;
+    final showName = hosted == null ? show : show.substring(0, hosted.start);
+    final parts =
+        showName.split(RegExp(r'\s+(?:-|with)\s+', caseSensitive: false));
+    final title =
+        episode?.title ?? (liveTitle == null ? 'Bassdrive live' : showName);
     final scheduled = episode == null &&
         slot != null &&
-        (liveTitle == slot.name || matchesShowName(slot.name, show));
+        (liveTitle == slot.name || matchesShowName(slot.name, showName));
 
     // ICY text can contain artist – track. Only split a host when a show
     // name or an explicit byline supports the attribution.
-    final splitHost = parts.length == 2 &&
+    final splitHost = hosted == null &&
+        parts.length == 2 &&
         parts.every((part) => part.isNotEmpty) &&
         (episode == null
             ? (show.contains(' with ') ||
                 (scheduled && matchesShowName(slot.name, parts.first)))
             : (title == '${parts.first} with ${parts.last}' || title == show));
     final String subtitle;
-    if (splitHost) {
+    if (hosted != null) {
+      subtitle = 'Hosted by ${hosted[1]}';
+    } else if (splitHost) {
       subtitle = 'with ${parts.last}';
     } else if (episode != null) {
       subtitle = episode.show;

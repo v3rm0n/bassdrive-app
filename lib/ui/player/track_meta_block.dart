@@ -21,8 +21,6 @@ class TrackMetaBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final byline = Text(subtitle,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
         style: Theme.of(context)
             .textTheme
             .titleMedium
@@ -31,12 +29,39 @@ class TrackMetaBlock extends StatelessWidget {
       final size = (constraints.maxWidth * .143).clamp(34.0, 58.0);
       final stacked = constraints.maxWidth < 274 ||
           MediaQuery.textScalerOf(context).scale(16) > 22;
-      final heading = Text(title.toUpperCase(),
-          semanticsLabel: title,
-          maxLines: 3,
-          overflow: TextOverflow.ellipsis,
-          style: AppTypography.display(
-              size: size, weight: FontWeight.w900, height: 1));
+      final heading = LayoutBuilder(builder: (context, space) {
+        final text = title.toUpperCase();
+        final style = AppTypography.display(
+            size: size, weight: FontWeight.w900, height: 1);
+        final painter = TextPainter(
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          maxLines: 2,
+        );
+        // Aim for two lines without breaking a word beside the play button.
+        // At the minimum size let the heading grow instead of losing text.
+        bool fits(double fontSize) {
+          painter.text =
+              TextSpan(text: text, style: style.copyWith(fontSize: fontSize));
+          painter.layout(maxWidth: space.maxWidth);
+          return !painter.didExceedMaxLines &&
+              painter.minIntrinsicWidth <= space.maxWidth;
+        }
+
+        var fitted = fits(size) ? size : 24.0;
+        var upper = size;
+        while (upper - fitted > 1) {
+          final middle = (fitted + upper) / 2;
+          if (fits(middle)) {
+            fitted = middle;
+          } else {
+            upper = middle;
+          }
+        }
+        painter.dispose();
+        return Text(text,
+            semanticsLabel: title, style: style.copyWith(fontSize: fitted));
+      });
       return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (detail != null) ...[
           Text(detail!,
