@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bassdrive · Switch to live</title>
+<style>
+@font-face { font-family: Instrument; font-weight: 600; src: url(../assets/google_fonts/InstrumentSans-SemiBold.ttf) }
+@font-face { font-family: Instrument; font-weight: 700; src: url(../assets/google_fonts/InstrumentSans-Bold.ttf) }
+@font-face { font-family: Display; src: url(../assets/google_fonts/BigShoulders-ExtraBold.ttf) }
+:root {
+  color-scheme: light dark;
+  --paper: #fff9ed;
+  --ink: #151413;
+  --yellow: #ffce48;
+  --air: #ff654e;
+  --line: var(--border, #8885);
+  --quiet: color-mix(in srgb, currentColor 74%, transparent);
+}
+* { box-sizing: border-box }
+body { margin: 0; color: var(--foreground, CanvasText); font: 14px/1.45 var(--font-sans, system-ui) }
+main { max-width: 760px; margin: auto }
+button { border: 0; padding: 0; margin: 0; color: inherit; background: none; font: inherit; cursor: pointer; touch-action: manipulation }
+button:focus-visible { outline: 2px solid var(--ring, #609bff); outline-offset: 3px }
+nav { display: flex; gap: 20px; border-bottom: 1px solid var(--line); margin-bottom: 16px }
+nav button { white-space: nowrap; padding: 9px 0 11px; color: var(--quiet); font-weight: 550; font-size: 13px; border-bottom: 2px solid transparent; margin-bottom: -1px }
+nav button:is([aria-pressed=true],:hover) { color: inherit; border-color: currentColor }
+nav button:first-child { margin-right: auto }
+article { display: grid; align-items: center; grid-template-columns: minmax(0, 1.55fr) 1fr; gap: 24px }
+article + article { margin-top: 16px }
+.focus article { grid-template-columns: minmax(0, 1.55fr) 1fr; align-items: start }
+.focus article + article { margin: 0 }
+[hidden] { display: none !important }
+h2 { font-size: 18px; letter-spacing: -.5px; font-weight: 650; line-height: 1.25; margin: 0; display: flex; align-items: center; gap: 9px }
+h2 span { font-size: 12px; line-height: 21px; width: 23px; text-align: center; border: 1px solid var(--line); border-radius: 6px; letter-spacing: 0 }
+p { font-size: 13px; margin: 7px 0 0; color: var(--quiet); text-wrap: pretty }
+.focus aside { margin-top: 22px }
+.compare .detail, .compare .deck, .compare .status { display: none }
+.detail { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line) }
+.reset { font-size: 13px; font-weight: 600; margin-top: 12px; text-decoration: underline; text-underline-offset: 4px }
+footer { margin-top: 14px; font-size: 12px; color: var(--quiet) }
+
+/* Keep the poster and player at the same scale in each preview. */
+.player { container-type: inline-size; overflow: hidden; background: var(--ink); color: var(--paper); border-radius: 14px; font: 600 14px/1.2 Instrument, sans-serif }
+.hero { position: relative; aspect-ratio: 920 / 803; overflow: hidden; isolation: isolate }
+.landscape { display: block; position: absolute; width: 100%; top: 0; left: 0; z-index: -1 }
+.compare .hero { aspect-ratio: 920 / 535 }
+.compare .landscape { top: -12cqw }
+.status { height: 15.4cqw; display: flex; align-items: center; justify-content: space-between; padding: 1cqw 9cqw 0 10.4cqw; color: white; font: 650 4.25cqw/1 system-ui }
+.status svg { width: 19.5cqw }
+.bar { display: flex; align-items: center; padding: 0 2.2cqw 0 5.1cqw; height: max(48px,12cqw); gap: 1.4cqw }
+.compare .bar { margin-top: 3.4cqw }
+.kicker, .source { font: 700 clamp(10px,2.82cqw,13px)/1.2 Instrument, sans-serif; letter-spacing: .125em; text-transform: uppercase }
+.more { display: grid; place-items: center; width: 12cqw; height: 100%; flex: none }
+.more svg { width: 4.2cqw; fill: currentColor }
+.bar button { display: flex; align-items: center; min-height: 48px; justify-content: center; border-radius: 6px }
+.bar button:active { background: #fff9ed19 }
+.bar button:focus-visible { outline-color: var(--paper); outline-offset: -2px }
+.link, .outline { margin-left: auto; font-size: clamp(13px,3.55cqw,16px); white-space: nowrap }
+.link { gap: .38em; color: var(--yellow); padding-inline: .35em }
+.link svg, .host svg { width: .5em; height: .85em }
+.link:hover { color: var(--paper) }
+.outline span { display: flex; align-items: center; gap: .55em; padding: .5em .82em; border: 1px solid #fff9ed80; border-radius: .55em; background: #15141330 }
+.outline:hover span { background: #15141360; border-color: var(--paper) }
+.signal { width: 1.24em; height: 1.24em; color: var(--air) }
+.sources { display: flex; align-items: center; gap: 5.2cqw; margin-right: auto }
+.source { position: relative; gap: .55em; min-width: 48px }
+.source[aria-pressed=true] { color: var(--yellow) }
+.source[aria-pressed=true]::after { content: ''; position: absolute; height: 2px; left: 0; right: .125em; top: calc(50% + 1.12em); border-radius: 1px; background: currentColor }
+.source[aria-pressed=false]:hover { color: var(--yellow) }
+.source[aria-pressed=true] { cursor: default }
+.source svg { width: 1.65em; height: 1.65em }
+.brand { display: flex; align-items: center; gap: .2em; transform: skewX(-7deg); font: 6.6cqw/1 Display, Impact, sans-serif; margin-right: auto }
+.brand svg { color: inherit; width: 1em; height: 1em }
+.deck { padding: 2.7cqw 5.1cqw 6cqw; min-height: 88cqw }
+.date { text-transform: none; color: var(--yellow) }
+.playing .date { color: var(--air) }
+.title { font: 13.15cqw/.99 Display, Impact, sans-serif; letter-spacing: -.012em; margin: 2.2cqw 0 4cqw; text-transform: uppercase }
+.host { color: var(--yellow); font-size: 3.8cqw; display: flex; align-items: center; gap: .4em }
+.timeline { margin: 7.6cqw 6cqw 0; height: 1cqw; background: #383532; border-radius: 1cqw; position: relative }
+.timeline::before { content: ''; position: absolute; background: var(--yellow); width: 3.5cqw; height: 3.5cqw; border-radius: 50%; top: -1.25cqw; left: -1.75cqw }
+.times { color: #c4bfb7; margin: 5.25cqw 1.8cqw; display: flex; justify-content: space-between; font-size: 3.2cqw }
+.transport { display: flex; gap: 5.5cqw; align-items: center; justify-content: center }
+.transport svg { width: 13cqw; border-radius: 50%; padding: 3.5cqw; background: #242321; border: .4cqw solid #514d47 }
+.pause { width: 17cqw; height: 17cqw; border-radius: 50%; background: var(--yellow); display: grid; place-items: center }
+.pause::before { content: ''; width: 1.6cqw; height: 5.2cqw; border-inline: 1.45cqw solid #1a1405 }
+.playing .transport { margin-top: 12cqw }
+.playing :is(.times,.timeline,.transport svg,.host svg) { display: none }
+@media (max-width: 600px) {
+  nav { gap: 0; justify-content: space-between }
+  nav button { font-size: 12px }
+  nav button:first-child { margin: 0 }
+  article, .focus article { grid-template-columns: 1fr; gap: 10px }
+  article + article { margin-top: 24px }
+  .focus aside { margin: 0 }
+  h2 { font-size: 16px }
+  p { margin-top: 5px }
+  .detail { margin-top: 8px; padding: 0; border: 0 }
+}
+@media (max-width: 345px) {
+  nav button span { display: none }
+  nav button { padding-inline: 8px }
+  .outline span { padding-inline: .5em }
+  .bar { padding-left: 4cqw; padding-right: 1cqw; gap: 0 }
+  .kicker { letter-spacing: .08em }
+}
+</style>
+</head>
+<body>
+<!-- A single canyon illustration shared by the three headers. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+  <linearGradient id="sky" x2="0" y2="1">
+    <stop stop-color="#21151b"/><stop offset=".2" stop-color="#4c1f23"/><stop offset=".4" stop-color="#8f3730"/>
+    <stop offset=".7" stop-color="#e47039"/><stop offset="1" stop-color="#ff9740"/>
+  </linearGradient>
+  <radialGradient id="halo">
+    <stop stop-color="#ffda79" stop-opacity=".85"/><stop offset="1" stop-color="#ffc859" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="sun" x2="0" y2="1">
+    <stop stop-color="#e9ddaf"/><stop offset=".3" stop-color="#ffefb5"/><stop offset="1" stop-color="#f8c967"/>
+  </linearGradient>
+  <linearGradient id="water" x2="0" y2="1">
+    <stop stop-color="#ec763d"/><stop offset=".56" stop-color="#9d3834"/><stop offset="1" stop-color="#441627"/>
+  </linearGradient>
+  <linearGradient id="fade" x2="0" y2="1">
+    <stop stop-color="#151413" stop-opacity="0"/><stop offset="1" stop-color="#151413"/>
+  </linearGradient>
+  <symbol id="canyon" viewBox="0 0 920 803">
+    <path fill="url(#sky)" d="M0 0H920V580H0z"/>
+    <circle cx="448" cy="422" r="151" fill="url(#halo)"/>
+    <circle cx="448" cy="422" r="86" fill="url(#sun)"/>
+    <path fill="#eb773d" d="M0 554L278 532 321 540 360 528 374 530 404 518 432 521 460 515 482 519 530 514 631 536 920 552v86H0z"/>
+    <path fill="#a93939" d="M488 553l15-24 16-32 8-53 9-17 4-13 55 2 6 14 9 4 13 57 6-10 11-90 23-50 120 65v155z"/>
+    <path fill="#672534" d="M80 553l58-33 26-101 15-10 7-18 83-2 17 51 9 57 31 41 8 15zM585 553l7-13 82-21-12-178 97 2 9 24 18 7 28 120 30 65z"/>
+    <path fill="#ec773d" d="M269 389l19 55 10 56 34 46-73-18z"/>
+    <path fill="none" stroke="#fc8547" opacity=".39" stroke-width="4" d="M194 419v78m17-78v110m5-110v89m30-89v80m6-80v93M549 436v78m14-78v45m20-45v71"/>
+    <path fill="none" stroke="#aa3b38" opacity=".4" stroke-width="3" d="M682 379v113m17-113v49m14-49v128m15-128v103m17-103v86m9-86v74"/>
+    <path fill="url(#water)" d="M0 553H920V782H0z"/>
+    <g stroke="#702335" opacity=".26" stroke-width="4">
+      <path d="M135 567h212m-44 10h148m-117 15h133m-295-12h111m221-24h240m-172 24h205m-162 10h156m-555 13h186m-224 20h113m191-7h118m-53 6h163m-380 18h276m-221 12h255m-404-20h149m84 32h186m-377 19h258"/>
+    </g>
+    <path fill="#fff6c4" d="M428 552h12c23 13 93 26 72 43-22 17-153 25-153 43 0 16 195 30 252 38l-64 61-168-20c263-25 162-37-22-58-187-22 86-47 130-65 35-13-41-29-59-42z"/>
+    <path fill="#331726" d="M0 289l76-2 41 81 24 146 84 132 32 40 77 19 75 13 54 28H0zM920 395l-119-2-36 59-15 101-59 67-35 62-124 53 388-28z"/>
+    <path fill="#a83c3d" d="M76 287l41 81 24 146 64 87-150-34zM801 393l-36 59-15 101-59 67 127-24z"/>
+    <path fill="none" stroke="#b53f3b" opacity=".35" stroke-width="5" d="M13 348v133m11-133v171m5-171v195m8-195v80m18-80v120M817 437v53m17-53v151m6-151v146m24-146v82m23-82v151m12-151v120"/>
+    <path fill="#110d17" d="M0 660l32 23 43 18 30 3 35 15 46 8 38 14 53-11 38 3 53-17 41 3 40 7 47-4 38-15 44-17 27-3 28-14 40-6 28-23 23 2 32-19 41 5 35-19 36-13 23-10L920 583V803H0z"/>
+    <path fill="url(#fade)" d="M0 589h920v214H0z"/>
+  </symbol>
+  <symbol id="signal" viewBox="0 0 20 20"><path d="M2 9v2M6 5v10M10 1v18M14 5v10M18 9v2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="next" viewBox="0 0 8 14"><path d="M1.5 2l5 5-5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
+  <symbol id="skip" viewBox="0 0 28 28"><path d="M12 5a9.5 9.5 0 1 1-7.5 10" stroke="currentColor" stroke-width="2.4" fill="none"/><path d="M14 0L8 5l6 5" fill="currentColor"/></symbol>
+</defs>
+</svg>
+<main>
+  <nav aria-label="View headers together or in the player">
+    <button aria-pressed="true">Compare</button>
+    <button aria-pressed="false">A<span> · Link</span></button>
+    <button aria-pressed="false">B<span> · Outline</span></button>
+    <button aria-pressed="false">C<span> · Tabs</span></button>
+  </nav>
+  <section class="compare" aria-label="Live switch concepts"></section>
+  <footer>Choose A, B or C to see the player. Tap a live control to preview the change without audio.</footer>
+</main>
+<template id="preview">
+  <article>
+    <div class="player">
+      <div class="hero">
+        <svg class="landscape" viewBox="0 0 920 803" aria-hidden="true"><use href="#canyon"/></svg>
+        <div class="status" aria-hidden="true">20:23
+          <svg viewBox="0 0 90 18" fill="white">
+            <path stroke="white" stroke-width="3.7" stroke-linecap="round" d="M2 14v-4m6.3 4V8m6.3 6V5m6.3 9V2"/>
+            <path d="M29 5q11-10 22 0l-2.6 2.6q-8.4-7-16.8 0zm4.4 4.5q6.6-6.1 13.2 0L44 12q-4-3.5-8 0zm4.3 4q2.3-2.2 4.6 0L40 16z"/>
+            <rect x="58" y="1" width="29" height="16" rx="5" opacity=".55"/><rect x="58" y="1" width="9" height="16" rx="4"/>
+            <text x="64" y="13" fill="#28161e" font-size="13" font-weight="700">28</text>
+          </svg>
+        </div>
+        <div class="bar"></div>
+      </div>
+      <div class="deck">
+        <div class="date kicker">25 November 2026</div>
+        <div class="title">Anthony Kasper<br>Live</div>
+        <div class="host">with Anthony Kasper <svg viewBox="0 0 8 14"><use href="#next"/></svg></div>
+        <div class="timeline"></div><div class="times"><span>0:16</span><span>1:58:42</span></div>
+        <div class="transport" aria-hidden="true">
+          <svg viewBox="0 0 28 28"><use href="#skip"/><text x="9" y="19" font-size="9" fill="currentColor">10</text></svg>
+          <div class="pause"></div>
+          <svg viewBox="0 0 28 28"><use href="#skip" transform="translate(28 0) scale(-1 1)"/><text x="9" y="19" font-size="9" fill="currentColor">10</text></svg>
+        </div>
+      </div>
+    </div>
+    <aside>
+      <h2></h2>
+      <p class="description"></p><p class="detail"></p>
+      <button class="reset" hidden>Reset preview</button>
+    </aside>
+  </article>
+</template>
+<script>
+const signal = '<svg aria-hidden="true" class="signal" viewBox="0 0 20 20"><use href="#signal"/></svg>';
+const menu = '<span class="more" aria-hidden="true"><svg viewBox="0 0 22 6"><circle cx="3" cy="3" r="2.4"/><circle cx="11" cy="3" r="2.4"/><circle cx="19" cy="3" r="2.4"/></svg></span>';
+const label = '<span class="kicker">From archive</span>';
+const concepts = [
+  {
+    name: 'Text link',
+    description: '“Go live” uses the same yellow and chevron as the host link. The sky stays visible behind it.',
+    detail: 'The label stays small, with a 48 px tap area. The verb helps distinguish this action from “Live” in the episode title.',
+    header: label + '<button class="link">Go live <svg aria-hidden="true" viewBox="0 0 8 14"><use href="#next"/></svg></button>'
+  },
+  {
+    name: 'Outlined button',
+    description: 'A fine border frames the familiar five bars and keeps “Switch to live” easy to spot.',
+    detail: 'A translucent tint under the label keeps the lettering clear. The control keeps its original wording and position.',
+    header: label + '<button class="outline"><span>' + signal + 'Switch to live</span></button>'
+  },
+  {
+    name: 'Source tabs',
+    description: 'Archive and Live sit together. The yellow underline marks what you’re hearing.',
+    detail: 'This adds a return trip. Tapping Archive would resume the episode where you left off.',
+    header: '<div class="sources" role="group" aria-label="Playback source"><button class="source" aria-pressed="true">Archive</button><button class="source" aria-pressed="false">' + signal + 'Live</button></div>'
+  }
+];
+const section = document.querySelector('section');
+const template = document.getElementById('preview');
+const cards = concepts.map((concept, index) => {
+  const card = template.content.firstElementChild.cloneNode(true);
+  const find = selector => card.querySelector(selector);
+  const letter = 'ABC'[index];
+  card.setAttribute('aria-label', letter + ' · ' + concept.name);
+  find('h2').innerHTML = '<span>' + letter + '</span>' + concept.name;
+  find('.description').textContent = concept.description;
+  find('.detail').textContent = concept.detail;
+  const bar = find('.bar');
+  const deck = find('.deck');
+  const archiveDeck = deck.innerHTML;
+  const reset = find('.reset');
+  const tabs = index === 2;
+  bar.innerHTML = concept.header + menu;
+  function setLive(live, keyboard = false) {
+    find('.player').classList.toggle('playing', live);
+    if (tabs) {
+      bar.querySelectorAll('button').forEach((button, i) => button.setAttribute('aria-pressed', i === Number(live)));
+    } else {
+      bar.innerHTML = (live ? '<span class="brand">' + signal + 'BASSDRIVE</span>' : concept.header) + menu;
+      reset.hidden = !live;
+      if (keyboard) (live ? reset : find('.bar button')).focus({preventScroll: true});
+    }
+    if (live) {
+      find('.date').textContent = 'On air';
+      find('.title').textContent = 'Bassdrive live';
+      find('.host').textContent = 'Worldwide drum & bass, around the clock';
+    } else deck.innerHTML = archiveDeck;
+  }
+  bar.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (button) setLive(!tabs || button === bar.querySelector('button:last-child'), event.detail === 0);
+  });
+  reset.onclick = event => setLive(false, event.detail === 0);
+  section.append(card);
+  return card;
+});
+const modes = document.querySelectorAll('nav button');
+modes.forEach((mode, index) => {
+  mode.onclick = () => {
+    modes.forEach(button => button.setAttribute('aria-pressed', mode === button));
+    section.className = index ? 'focus' : 'compare';
+    cards.forEach((card, i) => card.hidden = index !== 0 && index !== i + 1);
+  };
+});
+</script>
+</body>
+</html>

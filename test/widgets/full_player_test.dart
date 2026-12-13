@@ -701,7 +701,19 @@ void main() {
     await tester.pump();
     expect(switchToLive, findsOneWidget);
 
-    await tester.tap(switchToLive);
+    final button = find.ancestor(
+        of: switchToLive, matching: find.bySubtype<OutlinedButton>());
+    final target = tester.getRect(button);
+    expect(target.height, greaterThanOrEqualTo(kMinInteractiveDimension));
+    for (final label in [find.text('FROM ARCHIVE'), switchToLive]) {
+      final paragraph = tester.renderObject<RenderParagraph>(label);
+      final boxes = paragraph.getBoxesForSelection(TextSelection(
+          baseOffset: 0, extentOffset: paragraph.text.toPlainText().length));
+      expect(boxes.map((box) => box.top).toSet(), hasLength(1));
+    }
+
+    // The padding above the visible outline should also tune in.
+    await tester.tapAt(target.topCenter + const Offset(0, 2));
     await tester.pump();
     expect(player.playLiveCalls, 1);
     expect(player.lastLiveUrl, liveUrl);

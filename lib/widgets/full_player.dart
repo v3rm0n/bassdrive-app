@@ -530,6 +530,27 @@ class _FullPlayerState extends State<FullPlayer> {
     ]);
   }
 
+  Widget _switchToLive(String liveUrl) {
+    return OutlinedButton.icon(
+      onPressed: () => widget.playerService.playLiveStream(liveUrl),
+      icon: const Icon(Icons.graphic_eq_rounded,
+          size: 18, color: AppColors.onAir),
+      label: const Text('Switch to live'),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: AppColors.textPrimary,
+        backgroundColor: AppColors.background.withValues(alpha: 0.19),
+        side: BorderSide(color: AppColors.textPrimary.withValues(alpha: 0.5)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        textStyle:
+            Theme.of(context).textTheme.labelLarge?.copyWith(fontSize: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        minimumSize: const Size(64, 34),
+        visualDensity: VisualDensity.standard,
+        tapTargetSize: MaterialTapTargetSize.padded,
+      ),
+    );
+  }
+
   Widget _poster(
       PlayerViewState state, Episode? episode, double height, double top) {
     final player = widget.playerService;
@@ -548,6 +569,7 @@ class _FullPlayerState extends State<FullPlayer> {
           child: Row(children: [
             if (episode != null)
               Expanded(
+                  flex: 4,
                   child: Text('FROM ARCHIVE',
                       style:
                           AppTypography.kicker(color: AppColors.textPrimary)))
@@ -557,12 +579,11 @@ class _FullPlayerState extends State<FullPlayer> {
                       isPlaying: state.isPlaying,
                       accent: AppColors.textPrimary)),
             if (episode != null && liveUrl != null)
-              Flexible(
-                child: StripAction(
-                  label: 'Switch to live',
-                  icon: const Icon(Icons.graphic_eq_rounded,
-                      color: AppColors.onAir),
-                  onPressed: () => player.playLiveStream(liveUrl),
+              Expanded(
+                flex: 5,
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: _switchToLive(liveUrl),
                 ),
               )
             else if (player.isReconnecting)
