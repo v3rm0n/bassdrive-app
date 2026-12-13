@@ -52,7 +52,7 @@ Tap **Save moment** during live playback. Open **Player options** (•••) fo
 
 ### Sync across devices
 
-In Settings, choose **Sync across devices** and **Create library**. Use **Show pairing code** to back up the code privately. Anyone with the code can read or change your synced library. On another device, scan the QR code on iOS or Android, or enter the recovery code and choose **Restore**. See [sync storage, migration and measurements](docs/sync.md).
+In Settings, choose **Sync across devices** → **Generate words**. Save the three words privately. Anyone with them can read or change your synced library. After the first sync, enter the same words on another device and choose **Restore**. See [sync storage, migration and measurements](docs/sync.md).
 
 See [car integration checks and provisioning](docs/car-playback.md) for the status of Android Auto and CarPlay.
 
@@ -163,11 +163,9 @@ The app uses the Bassdrive JSON API:
 ## Permissions
 
 ### iOS
-- Optional camera access to scan a pairing code
 - Audio background mode (for playback when app is in background)
 
 ### Android
-- Optional camera access to scan a pairing code
 - Internet access
 - Wake lock (prevent sleep during playback)
 - Foreground service (for background playback)

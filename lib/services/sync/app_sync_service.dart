@@ -73,12 +73,15 @@ class AppSyncService extends ChangeNotifier with WidgetsBindingObserver {
     if (phrase != null && !busy) unawaited(syncNow());
   }
 
-  Future<NostrSyncCodec> _codecFor(String phrase) async {
-    if (_codecPhrase != phrase || _codec == null) {
+  Future<NostrSyncCodec> _codecFor(String phrase,
+      {bool restoring = false}) async {
+    if (restoring || _codecPhrase != phrase || _codec == null) {
       _codecPhrase = phrase;
       _decodedEvents.clear();
       _reads.clear();
-      _codec = NostrSyncCodec.fromPhrase(phrase);
+      _codec = restoring
+          ? NostrSyncCodec.fromPhrase(phrase)
+          : NostrSyncCodec.fromStoredPhrase(phrase);
     }
     final pending = _codec!;
     try {
@@ -101,12 +104,12 @@ class AppSyncService extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> restore(String entered) async {
     await _run(() async {
       final phrase = NostrSyncCodec.normalizePhrase(entered);
-      final codec = await _codecFor(phrase);
+      final codec = await _codecFor(phrase, restoring: true);
       final fetched = await _read(codec);
       if (fetched.isEmpty) throw const SyncUnavailable();
       final records = fetched.values.expand((records) => records).toList();
       if (records.isEmpty) {
-        throw const FormatException('No sync data found for this code.');
+        throw const FormatException('No sync data found for these words.');
       }
       await _storage.linkSync(phrase, records);
       _status = 'Restored from Nostr';
@@ -114,11 +117,13 @@ class AppSyncService extends ChangeNotifier with WidgetsBindingObserver {
     if (_started) _automaticSync();
   }
 
-  Future<void> upgrade() async {
+  bool get usesRecoveryCode => phrase?.startsWith('bd2-') ?? false;
+
+  Future<void> switchToWords() async {
     await _run(() async {
-      if (phrase == null || phrase!.startsWith('bd2-')) return;
+      if (!usesRecoveryCode) return;
       await _storage.rotateSyncSecret(await generateSyncPhrase());
-      _status = 'Pair your other devices with the new code';
+      _status = 'Waiting for first sync';
     });
     if (_started) _automaticSync();
   }

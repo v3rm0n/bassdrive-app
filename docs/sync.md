@@ -1,16 +1,18 @@
 # Library sync
 
-New libraries use 16 bytes from Dart's secure random generator, formatted as a recovery code with a checksum. The QR contains that same code. Keep a private copy and avoid screenshots or shared clipboards. The app can only recover data that reached a relay.
+Choose **Generate words** once. Bassdrive picks three words independently from the 2,048-word English list using a secure random generator. Keep them private. Three words are easier to guess than the previous recovery codes. Anyone with the words can read and change your library.
 
-Native builds keep the code in platform secure storage. Linux needs a running Secret Service keyring. Web builds use the secure storage plugin with Web Crypto and browser storage on HTTPS. Scripts running on the same origin can access the library. Clearing site data removes the local link. Use a trusted browser profile.
+After the first successful upload, enter the same three words in order on each other device and choose **Restore**. Capitalization and extra spaces are ignored. Only data that reached a relay can be restored.
 
-Disconnect removes the local credential, sync records and pending upload queue. It preserves local favourites, follows, playback positions and completion history. Other devices remain connected and relay data remains available to holders of the code. Saved moments and downloaded audio stay local.
+Native builds keep the words in platform secure storage. Linux needs a running Secret Service keyring. Web builds use the secure storage plugin with Web Crypto and browser storage on HTTPS. Scripts running on the same origin can access the library. Clearing site data removes the local link. Use a trusted browser profile.
 
-## Upgrade a three-word library
+Disconnect removes the local credential, sync records and pending upload queue. It preserves local favourites, follows, playback positions and completion history. Other devices remain connected and relay data remains available to holders of the words. Saved moments and downloaded audio stay local.
 
-1. Sync the old devices and check that your chosen device has the latest data. This version moves the existing words out of ordinary preferences when the secure store is available.
-2. On one device choose **Upgrade three-word library**. Save the new code. The app retains local edits, removals, positions and completions, then queues the current records for publication under new keys. Leave the app running until sync finishes.
-3. Disconnect the other devices and pair them with the new code. The old words still open the old relay history. They cannot decrypt new writes. Edits subsequently made with the old words stay in that separate library.
+## Devices already linked with a recovery code
+
+Existing three-word libraries keep working. Devices linked with a recovery code can still sync with each other, but Restore accepts only three words. Keep at least one device connected until you have switched.
+
+Sync all devices, then choose **Switch to three words** on one device with the latest data. This copies its local records into a separate library and queues them for upload. Save the three words and wait for sync to finish. Disconnect the other devices and restore with those words. The old code still grants access to the old relay history.
 
 ## Playback measurements
 

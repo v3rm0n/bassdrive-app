@@ -23,14 +23,11 @@ String newSyncDeviceId() => _hex(_randomBytes(16));
 Future<List<String>> _words() async =>
     (await rootBundle.loadString('assets/sync/english.txt')).trim().split('\n');
 
-String _recoveryCode(String secret) {
-  final checksum =
-      hash.sha256.convert(utf8.encode(secret)).toString().substring(0, 8);
-  return 'bd2-${RegExp(r".{8}").allMatches(secret + checksum).map((m) => m[0]).join("-")}';
+Future<String> generateSyncPhrase() async {
+  final words = await _words();
+  return List.generate(3, (_) => words[_random.nextInt(words.length)])
+      .join(' ');
 }
-
-Future<String> generateSyncPhrase() async =>
-    _recoveryCode(_hex(_randomBytes(16)));
 
 class NostrSyncCodec {
   NostrSyncCodec._(this._privateKey, this._encryptionKey, this._addressKey)
@@ -47,21 +44,31 @@ class NostrSyncCodec {
 
   static Future<NostrSyncCodec> fromPhrase(String phrase) async {
     final normalized = normalizePhrase(phrase);
-    if (normalized.startsWith('bd2-')) {
-      final raw = normalized.substring(4).replaceAll('-', '');
-      if (!RegExp(r'^[0-9a-f]{40}$').hasMatch(raw) ||
-          _recoveryCode(raw.substring(0, 32)) != normalized) {
-        throw const FormatException('Check your recovery code.');
-      }
-    } else {
-      final input = normalized.split(' ');
-      final words = (await _words()).toSet();
-      if (input.length != 3 || input.any((word) => !words.contains(word))) {
-        throw const FormatException(
-            'Enter a recovery code or your three legacy words.');
-      }
+    final input = normalized.split(' ');
+    final words = (await _words()).toSet();
+    if (input.length != 3 || input.any((word) => !words.contains(word))) {
+      throw const FormatException(
+          'Enter the three words shown on your other device.');
     }
 
+    return _derive(normalized);
+  }
+
+  // Keep devices linked by an earlier release syncing until they switch.
+  static Future<NostrSyncCodec> fromStoredPhrase(String phrase) async {
+    if (!phrase.startsWith('bd2-')) return fromPhrase(phrase);
+    final raw = phrase.substring(4).replaceAll('-', '');
+    if (!RegExp(r'^bd2-([0-9a-f]{8}-){4}[0-9a-f]{8}$').hasMatch(phrase) ||
+        !hash.sha256
+            .convert(utf8.encode(raw.substring(0, 32)))
+            .toString()
+            .startsWith(raw.substring(32))) {
+      throw const FormatException('Invalid stored sync key.');
+    }
+    return _derive(phrase);
+  }
+
+  static Future<NostrSyncCodec> _derive(String normalized) async {
     final root = await Pbkdf2(
       macAlgorithm: Hmac.sha256(),
       iterations: 210000,
