@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bassdrive · Volume concepts</title>
+<style>
+@font-face { font-family: Instrument; src: url(../assets/google_fonts/InstrumentSans-Bold.ttf); font-weight: 700 }
+@font-face { font-family: Display; src: url(../assets/google_fonts/BigShoulders-Black.ttf) }
+:root {
+  color-scheme: light dark;
+  --ink: #151413;
+  --surface: #242321;
+  --signal: #ffce48;
+  --paper: #fff9ed;
+  --quiet: #c4bfb7;
+  --line: var(--border, #8885);
+}
+* { box-sizing: border-box }
+body { margin: 0; font: 14px/1.45 var(--font-sans, system-ui); color: var(--foreground, CanvasText) }
+main { margin: auto; max-width: 800px }
+p { margin: 0 }
+button { font: inherit; color: inherit; cursor: pointer; border: 0; padding: 0; background: none }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--ring, #98b3ff); outline-offset: 2px; border-radius: 4px }
+header { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 0 0 14px; font-size: 13px }
+header small { white-space: nowrap; color: color-mix(in srgb, currentColor 77%, transparent); font-size: 12px }
+kbd { font: inherit; padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) 44%; gap: 20px 24px; align-items: start }
+#options { display: grid; grid-template-columns: minmax(0, 1fr); align-self: stretch; grid-template-rows: repeat(3, 1fr) }
+article { border-top: 1px solid var(--line); display: flex; flex-direction: column; justify-content: center; gap: 12px; padding: 14px 0 }
+article:last-child { border-bottom: 1px solid var(--line) }
+.choose { display: grid; gap: 4px; text-align: left; width: 100% }
+.title { display: flex; align-items: center; gap: 9px; font-weight: 650; font-size: 18px; letter-spacing: -.4px }
+.title::before { content: ''; width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid var(--muted-foreground, #888) }
+.choose:hover .title::before { border-color: currentColor }
+.choose[aria-pressed=true] .title::before { border-color: currentColor; background: radial-gradient(circle, currentColor 45%, transparent 50%) }
+.caption { color: color-mix(in srgb, currentColor 78%, transparent); font-size: 13px; text-wrap: pretty }
+.sample, .player, .mini { background: var(--ink); color: var(--paper); border-radius: var(--radius, 12px); box-shadow: 0 0 0 1px #8883 }
+.sample { padding: 10px 14px 10px 8px }
+.player { overflow: hidden; align-self: center }
+.poster { position: relative; overflow: hidden; aspect-ratio: 447 / 782 }
+.poster img { position: absolute; width: 322.15%; max-width: none; top: 0; right: 0 }
+.player .control { margin: 3px 4.5% 11px 2.5% }
+.mini { grid-column: 1 / -1; display: flex; gap: 12px; background: var(--surface); padding: 8px 12px 8px 10px; align-items: center; border-radius: 14px }
+.cover { flex: 0 0 46px; height: 46px; position: relative; border-radius: 6px; overflow: hidden }
+.cover img { position: absolute; width: 3130.43%; left: -508.7%; top: -634.78%; max-width: none }
+.meta { flex: 1; min-width: 0; font: 700 13px/1.3 Instrument, sans-serif }
+.meta span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.meta small { display: flex; align-items: center; gap: 6px; color: #ff654e; letter-spacing: 1.4px; font-size: 10px; margin-bottom: 2px }
+.meta small::before { content: ''; width: 6px; height: 6px; background: currentColor; border-radius: 50% }
+.pause { flex: 0 0 14px; height: 16px; border-inline: 5px solid; margin: 0 6px; border-radius: 2px }
+
+/* All five controls share the same 44px drag target and native range input. */
+.control { display: flex; gap: 9px; align-items: center; height: 44px; color: var(--paper); font: 700 12px/1 Instrument, sans-serif }
+.mute { display: grid; place-items: center; flex: 0 0 36px; height: 36px; border-radius: 6px; color: var(--quiet) }
+.mute svg { width: 21px; height: 21px }
+.mute:hover { color: var(--signal); background: #ffce4812 }
+.mute .cross, .silent .mute .waves, .low .far { display: none }
+.silent .mute .cross { display: inline }
+.silent .mute { color: var(--signal) }
+.track { position: relative; flex: 1; min-width: 0; height: 44px; display: grid; align-items: center; isolation: isolate }
+.track input {
+  appearance: none; background: transparent; display: block; position: absolute; inset: 0;
+  width: 100%; height: 100%; margin: 0; cursor: pointer; z-index: 3; touch-action: pan-y;
+}
+.track input::-webkit-slider-thumb { appearance: none; width: 1px; height: 32px; opacity: 0 }
+.track input::-moz-range-thumb { width: 1px; height: 32px; opacity: 0 }
+.track input:active { cursor: grabbing }
+.readout { flex: 0 0 41px; font: 21px/1 Display, Impact, sans-serif; text-align: right }
+.readout small { font: 700 10px/1 Instrument, sans-serif; margin-left: 2px; color: var(--quiet) }
+.art { position: relative; pointer-events: none; width: 100%; height: 32px }
+.compact { flex: 0 0 148px; width: 148px; gap: 6px }
+.compact .mute { flex-basis: 32px }
+.compact .mute svg { width: 18px }
+.compact .readout { display: none }
+.compact:focus-within .readout, .compact:hover .readout {
+  display: block; position: absolute; right: 12px; bottom: calc(100% + 3px);
+  background: #302e2b; padding: 5px 8px; border-radius: 5px; font-size: 17px; z-index: 4;
+}
+.mini { position: relative }
+
+/* Signal bars fill continuously, including fractions of the last segment. */
+.signal .art { display: flex; align-items: center; gap: 2.4px; transform: skew(-7deg); height: 27px }
+.signal i { width: 100%; background: #514d47; border-radius: 1px; position: relative }
+.signal i::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--signal); clip-path: inset(0 var(--empty) 0 0) }
+.signal.compact .art { height: 20px; gap: 2px }
+
+/* A mixing desk fader with a narrow illuminated index on the cap. */
+.fader .art {
+  background: repeating-linear-gradient(90deg, #827970 0 1px, transparent 1px 10%) left center / 100% 24px no-repeat,
+              repeating-linear-gradient(90deg, #514d47 0 1px, transparent 1px 2%) left center / 100% 15px no-repeat;
+  border-right: 1px solid #827970; height: 24px;
+}
+.fader .art::before {
+  content: ''; position: absolute; inset: 50% 0 auto; transform: translateY(-50%);
+  height: 4px; background: linear-gradient(to right, #d6ad40 var(--level), #0b0a09 var(--level));
+  box-shadow: 0 0 0 2px var(--ink); border-radius: 2px;
+}
+.cap {
+  position: absolute; width: 22px; height: 30px; border-radius: 4px; top: 50%; left: var(--level);
+  transform: translate(-50%, -50%); background: linear-gradient(90deg, #68645e, #373531 30%, #272522 50%, #373531 70%, #68645e);
+  box-shadow: inset 0 1px #b3ada3, inset 0 -2px #25231f, 0 2px 4px #000b, 0 0 0 1px #100f0e;
+}
+.cap::after { content: ''; position: absolute; width: 3px; inset: 3px auto 4px 50%; transform: translateX(-50%); background: var(--signal); border-radius: 1px }
+.fader .track { margin-inline: 9px }
+.fader.compact .art { background-size: 100% 18px, 100% 8px; height: 18px }
+.fader.compact .cap { width: 15px; height: 25px }
+.fader.compact .art::before { box-shadow: 0 0 0 2px var(--surface) }
+
+/* Sun, skyline and contours use the same warm palette as the show cover. */
+.sunset .art { height: 32px }
+.sunset .track { margin-inline: 8px }
+.ridge { position: absolute; bottom: 0; --edge: 12px; left: calc(-1 * var(--edge)); width: calc(100% + 2 * var(--edge)); height: 19px; z-index: 1; mask-image: linear-gradient(90deg, transparent, black 12px, black calc(100% - 12px), transparent) }
+.lit { clip-path: inset(0 calc(var(--edge) + (100% - 2 * var(--edge)) * var(--remaining)) 0 0) }
+.silent .lit { display: none }
+.sunset.compact .ridge { --edge: 9px }
+.sun { position: absolute; left: var(--level); top: 3px; width: 23px; height: 23px; transform: translateX(-50%); border-radius: 50%;
+  background: linear-gradient(#ffeb98, var(--signal) 55%, #ff8429); box-shadow: 0 0 16px 3px #ff712d59 }
+.sunset .art::before { content: ''; position: absolute; inset: 2px 0 5px; background: linear-gradient(transparent, #fd622a52); clip-path: inset(0 calc(100% - var(--level)) 0 0) }
+.sunset.compact .sun { width: 18px; height: 18px; top: 6px }
+.sunset.compact .ridge { height: 16px }
+.sunset.compact .track { margin-inline: 5px }
+.silent .sun, .silent .cap, .silent .sunset .art::before { filter: grayscale(1); opacity: .7 }
+@media (max-width: 650px) {
+  main { max-width: 440px }
+  header small { display: none }
+  .grid { grid-template-columns: minmax(0, 1fr); gap: 16px }
+  article { padding: 16px 0; gap: 10px }
+  .mini { grid-row: 2; gap: 6px }
+  .cover { flex-basis: 36px; height: 36px }
+  .pause { flex-basis: 10px; border-width: 4px; height: 13px }
+}
+@media (max-width: 370px) { .cover { display: none } }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <p>Pick a design or drag any bar. Tap a speaker to mute.</p>
+  <small><kbd>↑</kbd> <kbd>↓</kbd> Volume &nbsp; <kbd>M</kbd> Mute</small>
+</header>
+<div class="grid">
+  <div id="options"></div>
+  <div class="player">
+    <div class="poster"><img alt="Bassdrive desktop player showing The Prague Connection" src="../screenshots/DESKTOP.PNG"></div>
+    <div id="full"></div>
+  </div>
+  <div class="mini">
+    <div class="cover"><img alt=""></div>
+    <div class="meta"><small>LIVE</small><span>Bassdrive Live · The Prague Connection – Blofeld</span></div>
+    <div class="pause" aria-hidden="true"></div>
+    <div id="compact"></div>
+  </div>
+</div>
+<template id="control">
+  <div class="control">
+    <button class="mute" aria-label="Mute" title="Mute">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 9h4l5-4v14l-5-4H3Z" fill="currentColor" stroke-width="1.25"/>
+        <g class="waves"><path d="M15.5 9a4 4 0 0 1 0 6"/><path class="far" d="M18 5.8a8 8 0 0 1 0 12.4"/></g>
+        <path class="cross" d="m16 9 6 6m0-6-6 6"/>
+      </svg>
+    </button>
+    <div class="track">
+      <div class="art" aria-hidden="true"></div>
+      <input type="range" min="0" max="100" step="1">
+    </div>
+    <span class="readout" aria-hidden="true"><span></span><small>%</small></span>
+  </div>
+</template>
+</main>
+<script>
+document.querySelector('.cover img').src = document.querySelector('.poster img').src;
+const designs = [
+  ['signal', 'Signal bars', 'The bars get taller as volume rises. Their slant echoes the Bassdrive logo.'],
+  ['fader', 'Studio fader', 'A striped handle slides over a marked scale. Each long tick is ten percent.'],
+  ['sunset', 'Sunset', 'Drag the sun across the skyline. The hills light up to show the volume.']
+];
+let volume = 68;
+let muted = false;
+let selected = 0;
+
+function ridges(compact) {
+  const width = compact ? 105 : 260;
+  const layers = [0, 1, 2].map(layer => {
+    const points = Array.from({length: width + 1}, (_, x) => {
+      const y = 6 + 3.8 * layer + 2.3 * Math.sin(x*.094+layer*2) +
+        1.3 * Math.cos(x*.17+layer) + Math.sin(x*.8)*.5 + Math.cos(x*2.7)*.7;
+      return x + ',' + y.toFixed(1);
+    });
+    return `0,19 ${points.join(' ')} ${width},19`;
+  });
+  function skyline(colors, style) {
+    return `<svg class="ridge ${style}" viewBox="0 0 ${width} 19" preserveAspectRatio="none">` +
+      layers.map((points,i) => `<polygon points="${points}" fill="${colors[i]}"/>`).join('') + '</svg>';
+  }
+  return '<span class="sun"></span>' + skyline(['#59534d','#393632','#232220'],'') + skyline(['#ffa344','#e96628','#8d3018'],'lit');
+}
+
+function draw(control, index) {
+  const compact = control.classList.contains('compact');
+  const type = designs[index][0];
+  control.className = 'control ' + type + (compact ? ' compact' : '');
+  const art = control.querySelector('.art');
+  if (type === 'signal') {
+    const count = compact ? 18 : 36;
+    art.innerHTML = Array.from({length: count}, (_, i) =>
+      `<i style="height:${20 + 80 * i / (count-1)}%"></i>`).join('');
+  } else {
+    art.innerHTML = type === 'sunset' ? ridges(compact) : '<span class="cap"></span>';
+  }
+}
+function createControl(parent, label, index, compact = false) {
+  const control = document.querySelector('#control').content.firstElementChild.cloneNode(true);
+  if (compact) control.classList.add('compact');
+  const input = control.querySelector('input');
+  input.setAttribute('aria-label', label + ' volume');
+  input.oninput = () => {
+    setLevel(Number(input.value));
+    select(index ?? selected);
+  };
+  input.onpointerdown = () => { if (index !== null) select(index); };
+  control.querySelector('button').onclick = () => {
+    toggleMute();
+    if (index !== null) select(index);
+  };
+  parent.append(control);
+  draw(control, index ?? selected);
+  return control;
+}
+
+for (const [index, [, title, description]] of designs.entries()) {
+  const article = document.createElement('article');
+  article.innerHTML = `<button class="choose"><span class="title">${title}</span><span class="caption">${description}</span></button><div class="sample"></div>`;
+  article.querySelector('button').onclick = () => select(index);
+  createControl(article.querySelector('.sample'), title, index);
+  document.querySelector('#options').append(article);
+}
+const full = createControl(document.querySelector('#full'), 'Player', null);
+const mini = createControl(document.querySelector('#compact'), 'Mini-player', null, true);
+const allControls = document.querySelectorAll('.control');
+function select(index) {
+  if (selected !== index) {
+    selected = index;
+    draw(full, index);
+    draw(mini, index);
+  }
+  document.querySelectorAll('.choose').forEach((button, i) => button.setAttribute('aria-pressed', i === index));
+  update();
+}
+function update() {
+  const level = muted ? 0 : volume;
+  document.querySelector('main').style.setProperty('--level', level + '%');
+  document.querySelector('main').style.setProperty('--remaining', 1 - level / 100);
+  document.querySelector('main').classList.toggle('silent', level === 0);
+  document.querySelector('main').classList.toggle('low', level < 50);
+  for (const control of allControls) {
+    const mute = control.querySelector('.mute');
+    mute.title = level ? 'Mute' : 'Unmute';
+    mute.setAttribute('aria-label', mute.title);
+    const input = control.querySelector('input');
+    input.value = level;
+    input.setAttribute('aria-valuetext', level + '%');
+    control.querySelector('.readout span').textContent = level;
+    const bars = control.querySelectorAll('i');
+    bars.forEach((bar, i) => {
+      const fill = Math.max(0, Math.min(1, level / 100 * bars.length - i));
+      bar.style.setProperty('--empty', (1 - fill) * 100 + '%');
+    });
+  }
+}
+function setLevel(level) {
+  muted = level <= 0;
+  if (!muted) volume = Math.min(100, level);
+}
+function toggleMute() {
+  muted = !muted;
+  update();
+}
+document.addEventListener('keydown', event => {
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+    event.preventDefault();
+    setLevel((muted ? 0 : volume) + (event.key === 'ArrowUp' ? 10 : -10));
+    update();
+  } else if (event.key.toLowerCase() === 'm' && !event.repeat) {
+    event.preventDefault();
+    toggleMute();
+  }
+});
+select(0);
+</script>
+</body>
+</html>

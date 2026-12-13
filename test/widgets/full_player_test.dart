@@ -1,3 +1,5 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:bassdrive_radio/models/episode.dart';
 import 'package:bassdrive_radio/models/listening_progress.dart';
 import 'package:bassdrive_radio/models/scheduled_show.dart';
@@ -264,19 +266,26 @@ void main() {
       final slider =
           find.descendant(of: controls, matching: find.byType(Slider));
       await tester.ensureVisible(slider);
+      expect(tester.getSize(slider).height, greaterThanOrEqualTo(44));
       await tester.tap(slider);
       await tester.pump();
       expect(player.volume, closeTo(0.5, 0.02));
+      expect(find.text('50 %'), mini ? findsNothing : findsOneWidget);
       expect(opens, 0);
 
       await tester.tap(find.byTooltip('Mute'));
       await tester.pump();
       expect(player.isMuted, isTrue);
       expect(tester.widget<Slider>(slider).value, 0.0);
+      expect(find.text('0 %'), mini ? findsNothing : findsOneWidget);
       await tester.tap(find.byTooltip('Unmute'));
       await tester.pump();
       expect(player.isMuted, isFalse);
       expect(tester.widget<Slider>(slider).value, player.volume);
+      await tester.drag(slider, Offset(tester.getSize(slider).width, 0));
+      await tester.pumpAndSettle();
+      expect(player.volume, 1);
+      expect(find.text('100 %'), mini ? findsNothing : findsOneWidget);
       expect(opens, 0);
 
       if (mini) {
@@ -294,6 +303,52 @@ void main() {
       expect(controls, findsNothing);
     });
   }
+
+  testWidgets('compact volume shows the current level on hover and focus',
+      (tester) async {
+    final player = _FakeAudioPlayerService(currentEpisode: _archiveEpisode)
+      ..volume = .68;
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.darkTheme,
+      home: Scaffold(
+        body: Center(
+          child: SizedBox(
+            width: 148,
+            child: ListenableBuilder(
+              listenable: player,
+              builder: (_, __) => VolumeControl(playerService: player),
+            ),
+          ),
+        ),
+      ),
+    ));
+    final slider = find.byType(Slider);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer();
+    addTearDown(mouse.removePointer);
+    expect(find.text('68%'), findsNothing);
+    await mouse.moveTo(tester.getCenter(slider));
+    await tester.pumpAndSettle();
+    expect(find.text('68%'), findsOneWidget);
+    await player.toggleMute();
+    await tester.pumpAndSettle();
+    expect(find.text('0%'), findsOneWidget);
+    await mouse.moveTo(Offset.zero);
+    await tester.pumpAndSettle();
+    expect(find.text('0%'), findsNothing);
+
+    await player.toggleMute();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab); // Mute
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab); // Volume
+    await tester.pumpAndSettle();
+    expect(find.text('68%'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(player.volume, greaterThan(.68));
+    expect(find.text('${(player.volume * 100).round()}%'), findsOneWidget);
+  });
 
   for (final target in ['archive player', 'live player', 'episode menu']) {
     testWidgets('copies the playback link from the $target', (tester) async {

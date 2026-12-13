@@ -305,7 +305,7 @@ void main() {
   testWidgets('desktop', skip: !_enabled, (tester) async {
     final followedShow = _archive['Monday']!.shows[1];
     await StorageService().toggleFollowShow(followedShow.id);
-    await pumpApp(tester, _Player(isPlaying: true, isLive: true),
+    await pumpApp(tester, _Player(isPlaying: true, isLive: true)..volume = .68,
         desktop: true);
     await tester.tap(find.text('Archive'));
     await settle(tester);
