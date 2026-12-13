@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../models/archive_day.dart';
 import '../models/episode.dart';
 import '../models/show.dart';
@@ -6,6 +7,7 @@ import '../models/show_index.dart';
 import '../services/audio_player_service.dart';
 import '../services/storage_service.dart';
 import '../ui/theme/app_theme_tokens.dart';
+import '../widgets/action_strip.dart';
 import '../widgets/archive_retry.dart';
 import '../widgets/episode_list_item.dart';
 
@@ -332,14 +334,14 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
                                     style: theme.textTheme.titleLarge,
                                   ),
                                   const SizedBox(height: AppSpacing.xs),
-                                  TextButton.icon(
+                                  StripAction(
                                     onPressed: () {
                                       _searchController.clear();
                                       _onSearchChanged('');
                                       _onShowFilterChanged(null);
                                     },
                                     icon: const Icon(Icons.clear_all),
-                                    label: const Text('Clear all filters'),
+                                    label: 'Clear all filters',
                                   ),
                                 ],
                               ),

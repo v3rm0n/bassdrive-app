@@ -7,31 +7,33 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
+
 import 'models/api_response.dart';
 import 'models/archive_day.dart';
 import 'models/episode.dart';
 import 'models/listening_progress.dart';
 import 'models/show.dart';
 import 'models/show_index.dart';
+import 'screens/archive_screen.dart';
+import 'screens/downloads_screen.dart';
+import 'screens/favourites_screen.dart';
+import 'screens/show_detail_screen.dart';
 import 'services/api_service.dart';
 import 'services/archive_controller.dart';
 import 'services/audio_player_service.dart';
-import 'services/download_service.dart';
 import 'services/car_library.dart';
+import 'services/download_service.dart';
 import 'services/storage_service.dart';
 import 'services/sync/app_sync_service.dart';
 import 'ui/theme/app_theme_tokens.dart';
 import 'utils/platform_utils.dart';
 import 'utils/theme.dart';
 import 'utils/web_safe_area.dart';
+import 'widgets/action_strip.dart';
 import 'widgets/adaptive_navigation.dart';
 import 'widgets/full_player.dart';
 import 'widgets/mini_player.dart';
 import 'widgets/settings_sheet.dart';
-import 'screens/archive_screen.dart';
-import 'screens/downloads_screen.dart';
-import 'screens/favourites_screen.dart';
-import 'screens/show_detail_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -538,10 +540,10 @@ class _HomeScreenState extends State<HomeScreen> {
           style: theme.textTheme.bodyMedium,
         ),
         const SizedBox(height: AppSpacing.lg),
-        ElevatedButton.icon(
+        StripAction(
           onPressed: _archive.load,
           icon: const Icon(Icons.refresh),
-          label: const Text('Try again'),
+          label: 'Try again',
         ),
       ],
     );

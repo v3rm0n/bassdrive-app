@@ -49,6 +49,10 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Moment saved'), findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byTooltip('Save moment'), matching: find.text('Saved')),
+        findsOneWidget);
     await tester.tap(find.text('Add note'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));

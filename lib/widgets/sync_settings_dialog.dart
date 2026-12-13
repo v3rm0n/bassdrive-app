@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 
 import '../services/sync/app_sync_service.dart';
 import '../services/sync/nostr_sync_codec.dart';
+import '../ui/theme/app_theme_tokens.dart';
+import 'action_strip.dart';
 
 class SyncSettingsDialog extends StatefulWidget {
   const SyncSettingsDialog({super.key, required this.service});
@@ -86,9 +88,9 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
                 if (_sync.locked) ...[
                   const Text(
                       'Unlock your device keyring and try again. Disconnecting discards pending uploads. Keep a copy of your recovery code.'),
-                  TextButton(
+                  StripAction(
                       onPressed: busy ? null : () => _perform(_sync.unlock),
-                      child: const Text('Retry keyring')),
+                      label: 'Retry keyring'),
                 ] else if (phrase == null) ...[
                   const Text(
                       'Sync favourites, followed shows, and listening progress.'),
@@ -108,23 +110,23 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
                   if (!kIsWeb &&
                       [TargetPlatform.iOS, TargetPlatform.android]
                           .contains(defaultTargetPlatform))
-                    TextButton.icon(
+                    StripAction(
                         onPressed: busy ? null : _scan,
                         icon: const Icon(Icons.qr_code_scanner),
-                        label: const Text('Scan QR code')),
+                        label: 'Scan QR code'),
                 ] else ...[
                   if (!phrase.startsWith('bd2-')) ...[
                     const Text(
                         'Upgrade this device after syncing all devices. This creates a separate library. Other devices must disconnect and pair again.'),
-                    TextButton(
+                    StripAction(
                         onPressed: busy ? null : () => _perform(_sync.upgrade),
-                        child: const Text('Upgrade three-word library')),
+                        label: 'Upgrade three-word library'),
                   ],
                   const Text(
                       'Anyone with your code can read and change your library. Keep a private backup.'),
-                  TextButton(
+                  StripAction(
                       onPressed: () => setState(() => _reveal = !_reveal),
-                      child: Text(_reveal ? 'Hide code' : 'Show pairing code')),
+                      label: _reveal ? 'Hide code' : 'Show pairing code'),
                   if (_reveal) ...[
                     Center(
                         child: QrImageView(
@@ -135,7 +137,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
                         style: Theme.of(context).textTheme.titleLarge),
                     Align(
                       alignment: AlignmentDirectional.centerStart,
-                      child: TextButton.icon(
+                      child: StripAction(
                         onPressed: () async {
                           await Clipboard.setData(ClipboardData(text: phrase));
                           if (context.mounted) {
@@ -146,7 +148,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
                           }
                         },
                         icon: const Icon(Icons.copy),
-                        label: const Text('Copy code'),
+                        label: 'Copy code',
                       ),
                     ),
                   ],
@@ -165,31 +167,35 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
               ],
             ),
             actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Close'),
-              ),
-              if (phrase == null && !_sync.locked) ...[
-                TextButton(
-                  onPressed: busy ? null : () => _perform(_sync.create),
-                  child: const Text('Create library'),
+              ActionStrip.dialog(children: [
+                StripAction(
+                  onPressed: () => Navigator.pop(context),
+                  label: 'Close',
                 ),
-                FilledButton(
-                  onPressed: busy
-                      ? null
-                      : () => _perform(() => _sync.restore(_words.text)),
-                  child: const Text('Restore'),
-                ),
-              ] else ...[
-                TextButton(
-                  onPressed: busy ? null : () => _perform(_sync.disconnect),
-                  child: const Text('Disconnect device'),
-                ),
-                FilledButton(
-                  onPressed: busy || _sync.locked ? null : _sync.syncNow,
-                  child: const Text('Sync now'),
-                ),
-              ],
+                if (phrase == null && !_sync.locked) ...[
+                  StripAction(
+                    onPressed: busy ? null : () => _perform(_sync.create),
+                    label: 'Create library',
+                  ),
+                  StripAction(
+                    color: busy ? null : AppColors.signal,
+                    onPressed: busy
+                        ? null
+                        : () => _perform(() => _sync.restore(_words.text)),
+                    label: 'Restore',
+                  ),
+                ] else ...[
+                  StripAction(
+                    onPressed: busy ? null : () => _perform(_sync.disconnect),
+                    label: 'Disconnect device',
+                  ),
+                  StripAction(
+                    color: busy || _sync.locked ? null : AppColors.signal,
+                    onPressed: busy || _sync.locked ? null : _sync.syncNow,
+                    label: 'Sync now',
+                  ),
+                ],
+              ])
             ],
           );
         },

@@ -4,6 +4,7 @@ import '../models/episode.dart';
 import '../models/show.dart';
 import '../ui/player/player_hero_cover.dart';
 import '../ui/theme/app_theme_tokens.dart';
+import 'action_strip.dart';
 
 class ShowListItem extends StatelessWidget {
   final Show show;
@@ -72,23 +73,15 @@ class ShowListItem extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis),
                 ])),
-            if (onToggleFollow != null)
-              IconButton(
-                tooltip: isFollowed ? 'Unfollow show' : 'Follow show',
-                onPressed: onToggleFollow,
-                icon: CircleAvatar(
-                    radius: 15,
-                    backgroundColor: isFollowed
-                        ? AppColors.signalSurface
-                        : AppColors.surface,
-                    child: Icon(
-                        isFollowed ? Icons.check_rounded : Icons.add_rounded,
-                        color: isFollowed
-                            ? AppColors.signal
-                            : AppColors.textSecondary,
-                        size: 19)),
-              ),
-            if (playback != null) playback!,
+            if (onToggleFollow != null || playback != null) ...[
+              const SizedBox(width: AppSpacing.xs),
+              ActionStrip.compact(children: [
+                if (onToggleFollow != null)
+                  FollowShowButton(
+                      isFollowed: isFollowed, onPressed: onToggleFollow!),
+                if (playback != null) playback!,
+              ]),
+            ],
           ]),
         ),
       ),
@@ -110,36 +103,12 @@ class FollowShowButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final foreground = isFollowed ? AppColors.signal : AppColors.textSecondary;
-
-    return Tooltip(
-      message: isFollowed ? 'Unfollow show' : 'Follow show',
-      child: OutlinedButton.icon(
-        onPressed: onPressed,
-        icon: Icon(
-          isFollowed ? Icons.check_rounded : Icons.add_rounded,
-          size: 15,
-        ),
-        label: Text(isFollowed ? 'Following' : 'Follow'),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: foreground,
-          backgroundColor:
-              isFollowed ? AppColors.signalSurface : AppColors.surface,
-          side: BorderSide(
-            color: isFollowed ? AppColors.signal : AppColors.outlineStrong,
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadii.sm),
-          ),
-          minimumSize: const Size(0, 32),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          textStyle: Theme.of(context).textTheme.labelMedium?.copyWith(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
-        ),
-      ),
+    return StripAction(
+      tooltip: isFollowed ? 'Unfollow show' : 'Follow show',
+      icon: Icon(isFollowed ? Icons.check_rounded : Icons.add_rounded),
+      label: isFollowed ? 'Following' : 'Follow',
+      selected: isFollowed,
+      onPressed: onPressed,
     );
   }
 }

@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
+
 import '../models/episode.dart';
 import '../models/show.dart';
 import '../services/audio_player_service.dart';
 import '../services/storage_service.dart';
-import '../widgets/episode_list_item.dart';
-import '../widgets/show_list_item.dart';
-import '../ui/theme/app_theme_tokens.dart';
 import '../ui/player/player_hero_cover.dart';
+import '../ui/theme/app_theme_tokens.dart';
+import '../widgets/action_strip.dart';
+import '../widgets/episode_list_item.dart';
 import '../widgets/readable_width.dart';
+import '../widgets/show_list_item.dart';
 
 class ShowDetailScreen extends StatefulWidget {
   final Show show;
@@ -72,36 +74,11 @@ class _ShowDetailScreenState extends State<ShowDetailScreen> {
       color: AppColors.background,
       child: ReadableWidth(
         child: Scaffold(
-          appBar: AppBar(
-            actions: [
-              if (widget.show.episodes.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(right: AppSpacing.md),
-                  child: TextButton.icon(
-                    onPressed: _playLatest,
-                    style: TextButton.styleFrom(
-                      backgroundColor: AppColors.signalSurface,
-                      foregroundColor: AppColors.signal,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.sm,
-                        vertical: 6,
-                      ),
-                    ),
-                    icon: const Icon(Icons.play_arrow_rounded, size: 18),
-                    label: Text(
-                      'Play latest',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: AppColors.signal,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          body: Column(
-            children: [
-              Container(
+          appBar: AppBar(),
+          body: CustomScrollView(
+            slivers: [
+              SliverToBoxAdapter(
+                  child: Container(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                 decoration: const BoxDecoration(
                   color: AppColors.background,
@@ -126,38 +103,36 @@ class _ShowDetailScreenState extends State<ShowDetailScreen> {
                                 overflow: TextOverflow.ellipsis,
                               ),
                               const SizedBox(height: 8),
-                              Wrap(
-                                spacing: AppSpacing.sm,
-                                runSpacing: AppSpacing.xs,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  Text(
-                                    '$episodeCount ${episodeCount == 1 ? 'episode' : 'episodes'}',
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      color: AppColors.textSecondary,
-                                    ),
-                                  ),
-                                  ValueListenableBuilder<int>(
-                                    valueListenable: widget
-                                        .storageService.followedShowsListenable,
-                                    builder: (context, version, child) {
-                                      final isFollowed = widget.storageService
-                                          .isShowFollowedSync(widget.show.id);
-                                      return FollowShowButton(
-                                        isFollowed: isFollowed,
-                                        onPressed: () => widget.storageService
-                                            .toggleFollowShow(widget.show.id),
-                                      );
-                                    },
-                                  ),
-                                ],
+                              Text(
+                                '$episodeCount ${episodeCount == 1 ? 'episode' : 'episodes'}',
+                                style: theme.textTheme.bodyMedium,
                               ),
                             ],
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: AppSpacing.sm),
+                    ActionStrip(children: [
+                      if (widget.show.episodes.isNotEmpty)
+                        StripAction(
+                          onPressed: _playLatest,
+                          icon: const Icon(Icons.play_arrow_rounded),
+                          label: 'Play latest',
+                          color: AppColors.signal,
+                        ),
+                      ValueListenableBuilder<int>(
+                        valueListenable:
+                            widget.storageService.followedShowsListenable,
+                        builder: (context, version, _) => FollowShowButton(
+                          isFollowed: widget.storageService
+                              .isShowFollowedSync(widget.show.id),
+                          onPressed: () => widget.storageService
+                              .toggleFollowShow(widget.show.id),
+                        ),
+                      ),
+                    ]),
+                    const SizedBox(height: AppSpacing.sm),
                     TextField(
                       controller: _searchController,
                       decoration: InputDecoration(
@@ -184,43 +159,39 @@ class _ShowDetailScreenState extends State<ShowDetailScreen> {
                     ),
                   ],
                 ),
-              ),
-              Expanded(
-                child: filteredEpisodes.isEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              'No episodes match "$_searchQuery"',
-                              style: theme.textTheme.bodyLarge,
-                            ),
-                          ],
-                        ),
-                      )
-                    : ListView.builder(
-                        padding: const EdgeInsets.only(bottom: 16),
-                        itemCount: filteredEpisodes.length,
-                        itemBuilder: (context, index) {
-                          final episode = filteredEpisodes[index];
-                          return EpisodeListItem(
-                            key: ValueKey(episode.id),
-                            episode: episode,
-                            show: widget.show,
-                            showShowName: false,
-                            playerService: widget.playerService,
-                            storageService: widget.storageService,
-                            onOpenPlayer: () {
-                              if (ModalRoute.of(context)?.isCurrent != true) {
-                                return;
-                              }
-                              Navigator.pop(context);
-                              widget.onPlayEpisode?.call();
-                            },
-                          );
+              )),
+              if (filteredEpisodes.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Center(
+                      child: Text('No episodes match "$_searchQuery"',
+                          style: theme.textTheme.bodyLarge)),
+                )
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  sliver: SliverList.builder(
+                    itemCount: filteredEpisodes.length,
+                    itemBuilder: (context, index) {
+                      final episode = filteredEpisodes[index];
+                      return EpisodeListItem(
+                        key: ValueKey(episode.id),
+                        episode: episode,
+                        show: widget.show,
+                        showShowName: false,
+                        playerService: widget.playerService,
+                        storageService: widget.storageService,
+                        onOpenPlayer: () {
+                          if (ModalRoute.of(context)?.isCurrent != true) {
+                            return;
+                          }
+                          Navigator.pop(context);
+                          widget.onPlayEpisode?.call();
                         },
-                      ),
-              ),
+                      );
+                    },
+                  ),
+                ),
             ],
           ),
         ),

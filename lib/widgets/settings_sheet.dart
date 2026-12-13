@@ -4,8 +4,9 @@ import '../screens/listening_stats_screen.dart';
 import '../services/download_service.dart';
 import '../services/storage_service.dart';
 import '../services/sync/app_sync_service.dart';
-import 'sync_settings_dialog.dart';
 import '../ui/theme/app_theme_tokens.dart';
+import 'action_strip.dart';
+import 'sync_settings_dialog.dart';
 
 extension EndOfEpisodeBehaviorLabel on EndOfEpisodeBehavior {
   String get label => switch (this) {
@@ -146,20 +147,7 @@ Future<void> _confirmReset(
     builder: (context) => AlertDialog(
       title: Text(title),
       content: Text(message),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context, false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, true),
-          style: FilledButton.styleFrom(
-            backgroundColor: AppColors.error,
-            foregroundColor: AppColors.onSignal,
-          ),
-          child: const Text('Clear'),
-        ),
-      ],
+      actions: const [ConfirmActions(label: 'Clear')],
     ),
   );
 

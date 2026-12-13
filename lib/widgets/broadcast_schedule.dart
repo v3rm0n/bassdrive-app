@@ -7,9 +7,10 @@ import '../models/scheduled_show.dart';
 import '../models/show.dart';
 import '../models/show_index.dart';
 import '../services/storage_service.dart';
-import '../ui/theme/app_theme_tokens.dart';
 import '../ui/player/player_hero_cover.dart';
+import '../ui/theme/app_theme_tokens.dart';
 import '../utils/copy_link.dart';
+import 'action_strip.dart';
 
 export '../models/broadcast_schedule.dart' show matchArchiveShow;
 
@@ -838,26 +839,11 @@ class _ScheduledShowRow extends StatelessWidget {
           if (onTuneLive != null) ...[
             const SizedBox(width: AppSpacing.xs),
             Center(
-              child: FilledButton.icon(
+              child: StripAction(
                 onPressed: onTuneLive,
-                icon: const Icon(Icons.play_arrow_rounded, size: 16),
-                label: const Text('Live'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.onAir,
-                  foregroundColor: AppColors.textPrimary,
-                  minimumSize: const Size(0, 34),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  textStyle: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(AppRadii.sm),
-                  ),
-                ),
+                icon: const Icon(Icons.play_arrow_rounded),
+                label: 'Live',
+                color: AppColors.onAir,
               ),
             ),
           ] else if (onOpenArchive != null) ...[

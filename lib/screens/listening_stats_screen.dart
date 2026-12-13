@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/storage_service.dart';
 import '../ui/theme/app_theme_tokens.dart';
+import '../widgets/action_strip.dart';
 import '../widgets/readable_width.dart';
 import '../widgets/show_list_item.dart';
 
@@ -83,18 +84,8 @@ class _ListeningStatsScreenState extends State<ListeningStatsScreen> {
         content: const Text(
           'This clears the time listened to live and archived audio.',
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-            ),
-            child: const Text('Reset'),
-          ),
+        actions: const [
+          ConfirmActions(label: 'Reset', icon: Icons.restart_alt)
         ],
       ),
     );
@@ -151,10 +142,16 @@ class _ListeningStatsScreenState extends State<ListeningStatsScreen> {
           appBar: AppBar(
             title: const Text('Listening stats'),
             actions: [
-              IconButton(
-                icon: const Icon(Icons.delete_outline),
-                onPressed: _resetStats,
-                tooltip: 'Reset statistics',
+              Padding(
+                padding: const EdgeInsets.only(right: AppSpacing.xs),
+                child: ActionStrip.compact(children: [
+                  StripAction(
+                    icon: const Icon(Icons.delete_outline),
+                    color: AppColors.error,
+                    onPressed: _resetStats,
+                    label: 'Reset statistics',
+                  ),
+                ]),
               ),
             ],
           ),

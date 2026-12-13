@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 
 import '../models/episode.dart';
 import '../models/live_moment.dart';
-import 'live_moments.dart';
 import '../models/scheduled_show.dart';
 import '../models/show.dart';
 import '../models/show_index.dart';
@@ -16,8 +15,10 @@ import '../ui/player/volume_control.dart';
 import '../ui/theme/app_theme_tokens.dart';
 import '../utils/copy_link.dart';
 import '../utils/platform_utils.dart';
+import 'action_strip.dart';
 import 'broadcast_schedule.dart';
 import 'episode_download_button.dart';
+import 'live_moments.dart';
 import 'settings_sheet.dart';
 
 class FullPlayer extends StatefulWidget {
@@ -99,6 +100,7 @@ class FullPlayer extends StatefulWidget {
 class _FullPlayerState extends State<FullPlayer> {
   bool _isFavourite = false;
   Timer? _slotChange;
+  Timer? _momentFeedback;
 
   void _watchSlot() {
     _slotChange?.cancel();
@@ -144,6 +146,7 @@ class _FullPlayerState extends State<FullPlayer> {
     widget.playerService.removeListener(_syncEpisodeStatus);
     widget.storageService.favouritesListenable
         .removeListener(_onFavouritesChanged);
+    _momentFeedback?.cancel();
     super.dispose();
   }
 
@@ -196,6 +199,12 @@ class _FullPlayerState extends State<FullPlayer> {
       return;
     }
     if (!mounted) return;
+    _momentFeedback?.cancel();
+    setState(() {
+      _momentFeedback = Timer(const Duration(seconds: 2), () {
+        setState(() => _momentFeedback = null);
+      });
+    });
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
@@ -213,24 +222,15 @@ class _FullPlayerState extends State<FullPlayer> {
 
     final remaining = service.sleepTimerRemaining;
     final label = remaining == null ? 'END' : _formatSleepCountdown(remaining);
-    return Tooltip(
-      message: 'Sleep timer',
-      child: TextButton.icon(
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.xs),
+      child: StripAction(
+        tooltip: 'Sleep timer',
+        icon: const Icon(Icons.bedtime),
+        label: label,
+        semanticsLabel: remaining == null ? 'End of episode' : null,
+        color: AppColors.signal,
         onPressed: openSheet,
-        icon: const Icon(Icons.bedtime, size: 16),
-        label: Text(
-          label,
-          semanticsLabel: remaining == null ? 'End of episode' : null,
-          style: const TextStyle(fontFeatures: AppTypography.tabular),
-        ),
-        style: TextButton.styleFrom(
-          foregroundColor: AppColors.signal,
-          backgroundColor: AppColors.signalSurface,
-          side: const BorderSide(color: AppColors.signal),
-          shape: const StadiumBorder(),
-          minimumSize: const Size(0, 32),
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-        ),
       ),
     );
   }
@@ -368,11 +368,15 @@ class _FullPlayerState extends State<FullPlayer> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text('Up Next', style: AppTypography.display(size: 28)),
+                      Flexible(
+                          child: Text('Up Next',
+                              style: AppTypography.display(size: 28))),
                       if (queue.isNotEmpty)
-                        TextButton(
+                        StripAction(
                           onPressed: player.clearQueue,
-                          child: const Text('Clear'),
+                          label: 'Clear',
+                          icon: const Icon(Icons.clear_all),
+                          color: AppColors.error,
                         ),
                     ],
                   ),
@@ -423,11 +427,14 @@ class _FullPlayerState extends State<FullPlayer> {
                               ),
                             ),
                           ),
-                          trailing: IconButton(
-                            icon: const Icon(Icons.close),
-                            tooltip: 'Remove from queue',
-                            onPressed: () => player.removeFromQueueAt(index),
-                          ),
+                          trailing:
+                              ActionStrip.compact(raised: true, children: [
+                            StripAction(
+                              icon: const Icon(Icons.close),
+                              label: 'Remove from queue',
+                              onPressed: () => player.removeFromQueueAt(index),
+                            ),
+                          ]),
                         );
                       },
                     ),
@@ -487,89 +494,40 @@ class _FullPlayerState extends State<FullPlayer> {
     );
   }
 
-  Widget _queueButton() {
-    final count = widget.playerService.queue.length;
-    return Tooltip(
-        message: 'Up Next',
-        child: OutlinedButton.icon(
-          onPressed: _showUpNextSheet,
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size(0, 48),
-            foregroundColor: AppColors.textPrimary,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            side: const BorderSide(color: AppColors.outlineStrong),
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppRadii.md)),
-          ),
-          icon: Badge.count(
-              count: count,
-              isLabelVisible: count > 0,
-              backgroundColor: AppColors.signal,
-              textColor: AppColors.onSignal,
-              child: const Icon(Icons.queue_music_rounded)),
-          label: const Text('Queue'),
-        ));
-  }
-
   Widget _actions(Episode? episode) {
     final player = widget.playerService;
-    if (episode == null) {
-      return Row(children: [
-        if (player.isLive && player.isPlaying) ...[
-          Expanded(
-              child: Tooltip(
-                  message: 'Save moment',
-                  child: FilledButton.icon(
-                    onPressed: _saveMoment,
-                    style: FilledButton.styleFrom(
-                        foregroundColor: AppColors.textPrimary,
-                        backgroundColor: AppColors.surface,
-                        minimumSize: const Size(0, 48),
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(AppRadii.md))),
-                    icon: const Icon(Icons.bookmark_add_outlined, size: 20),
-                    label: const Text('Save moment'),
-                  ))),
-          const SizedBox(width: 10),
-        ],
-        _queueButton(),
-      ]);
-    }
-    return LayoutBuilder(builder: (context, bounds) {
-      final labels = bounds.maxWidth >= 326 &&
-          MediaQuery.textScalerOf(context).scale(14) <= 15;
-      final heart = Icon(_isFavourite ? Icons.favorite : Icons.favorite_border,
-          color: _isFavourite ? AppColors.signal : AppColors.textPrimary);
-      final tooltip =
-          _isFavourite ? 'Remove from favourites' : 'Add to favourites';
-      return Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          if (labels)
-            Tooltip(
-                message: tooltip,
-                child: TextButton.icon(
-                    style: TextButton.styleFrom(
-                        foregroundColor: AppColors.textPrimary,
-                        padding: const EdgeInsets.symmetric(horizontal: 4)),
-                    onPressed: _toggleFavourite,
-                    icon: heart,
-                    label: Text(_isFavourite ? 'Saved' : 'Favourite')))
-          else
-            IconButton(
-                tooltip: tooltip, onPressed: _toggleFavourite, icon: heart),
-          if (DownloadService.isSupported)
-            EpisodeDownloadButton(
-                episode: episode,
-                service: widget.downloadService ?? DownloadService(),
-                showLabel: labels,
-                idleColor: AppColors.textPrimary),
-          _queueButton(),
-        ],
-      );
-    });
+    final saved = _momentFeedback != null;
+    return ActionStrip(children: [
+      if (episode == null && player.isLive && player.isPlaying)
+        StripAction(
+          tooltip: 'Save moment',
+          icon: Icon(saved ? Icons.check_rounded : Icons.bookmark_add_outlined),
+          label: saved ? 'Saved' : 'Save moment',
+          color: saved ? AppColors.signal : null,
+          onPressed: _saveMoment,
+        ),
+      if (episode != null) ...[
+        StripAction(
+          tooltip:
+              _isFavourite ? 'Remove from favourites' : 'Add to favourites',
+          icon: Icon(_isFavourite ? Icons.favorite : Icons.favorite_border),
+          label: _isFavourite ? 'Saved' : 'Favourite',
+          selected: _isFavourite,
+          onPressed: _toggleFavourite,
+        ),
+        if (DownloadService.isSupported)
+          EpisodeDownloadButton(
+              episode: episode,
+              service: widget.downloadService ?? DownloadService()),
+      ],
+      StripAction(
+        tooltip: 'Up Next',
+        icon: const Icon(Icons.queue_music_rounded),
+        label: 'Queue',
+        count: player.queue.length,
+        onPressed: _showUpNextSheet,
+      ),
+    ]);
   }
 
   Widget _poster(
@@ -600,14 +558,13 @@ class _FullPlayerState extends State<FullPlayer> {
                       accent: AppColors.textPrimary)),
             if (episode != null && liveUrl != null)
               Flexible(
-                  child: FilledButton(
-                style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.background,
-                    foregroundColor: AppColors.textPrimary,
-                    padding: const EdgeInsets.symmetric(horizontal: 12)),
-                onPressed: () => player.playLiveStream(liveUrl),
-                child: const Text('Switch to live'),
-              ))
+                child: StripAction(
+                  label: 'Switch to live',
+                  icon: const Icon(Icons.graphic_eq_rounded,
+                      color: AppColors.onAir),
+                  onPressed: () => player.playLiveStream(liveUrl),
+                ),
+              )
             else if (player.isReconnecting)
               const Flexible(child: Text('Reconnecting…')),
             if (widget.inSidebar && episode == null) const Spacer(),

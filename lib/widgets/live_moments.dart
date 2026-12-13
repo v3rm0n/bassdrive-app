@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+
 import '../models/episode.dart';
 import '../models/live_moment.dart';
 import '../models/show_index.dart';
 import '../services/audio_player_service.dart';
 import '../services/storage_service.dart';
+import '../ui/theme/app_theme_tokens.dart';
+import 'action_strip.dart';
 
 Future<void> editNote(
     BuildContext context, StorageService storage, LiveMoment moment) async {
@@ -12,18 +15,24 @@ Future<void> editNote(
       context: context,
       builder: (context) => AlertDialog(
             title: const Text('Moment note'),
+            scrollable: true,
             content: TextFormField(
                 initialValue: text,
                 autofocus: true,
                 maxLength: 300,
                 onChanged: (value) => text = value),
             actions: [
-              TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Cancel')),
-              FilledButton(
-                  onPressed: () => Navigator.pop(context, text.trim()),
-                  child: const Text('Save')),
+              ActionStrip.dialog(children: [
+                StripAction(
+                    label: 'Cancel',
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(context)),
+                StripAction(
+                    label: 'Save',
+                    icon: const Icon(Icons.check),
+                    color: AppColors.signal,
+                    onPressed: () => Navigator.pop(context, text.trim())),
+              ]),
             ],
           ));
   if (result != null) {
@@ -95,9 +104,10 @@ class _LiveMomentsState extends State<LiveMoments> {
                                       onTap: () => Navigator.pop(context, e));
                                 })),
                         if (options.isEmpty) const Text('No recordings found'),
-                        TextButton(
+                        StripAction(
                             onPressed: () => Navigator.pop(context),
-                            child: const Text('Cancel')),
+                            label: 'Cancel',
+                            icon: const Icon(Icons.close)),
                       ]));
                 })));
     if (chosen != null) {
@@ -130,43 +140,53 @@ class _LiveMomentsState extends State<LiveMoments> {
                   : matches.isEmpty
                       ? 'Waiting for a recording'
                       : '${matches.length} possible recordings'),
-              if (episode != null && offset != null)
-                Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
-                  IconButton(
+              if (episode != null && offset != null) ...[
+                const SizedBox(height: AppSpacing.sm),
+                ActionStrip(raised: true, children: [
+                  StripAction(
+                      label: '−10 s',
                       tooltip: '10 seconds earlier',
                       icon: const Icon(Icons.replay_10),
                       onPressed: offset == Duration.zero
                           ? null
                           : () => _update(moment..adjustment -= 10)),
-                  FilledButton.icon(
-                      icon: const Icon(Icons.play_arrow),
-                      label: Text(
-                          'Play at ${offset.inMinutes}:${(offset.inSeconds % 60).toString().padLeft(2, "0")}'),
+                  StripAction(
+                      icon: const Icon(Icons.play_arrow_rounded),
+                      color: AppColors.signal,
+                      label:
+                          'Play at ${offset.inMinutes}:${(offset.inSeconds % 60).toString().padLeft(2, "0")}',
                       onPressed: () {
                         widget.player
                             .playEpisode(episode, startPosition: offset);
                         Navigator.pop(context);
                       }),
-                  IconButton(
+                  StripAction(
+                      label: '+10 s',
                       tooltip: '10 seconds later',
                       icon: const Icon(Icons.forward_10),
                       onPressed: () => _update(moment..adjustment += 10)),
                 ]),
-              Wrap(children: [
-                TextButton(
+              ],
+              const SizedBox(height: AppSpacing.sm),
+              ActionStrip(raised: true, children: [
+                StripAction(
+                    icon: const Icon(Icons.library_music_outlined),
                     onPressed: () => _choose(moment),
-                    child: Text(episode == null
+                    label: episode == null
                         ? 'Choose recording'
-                        : 'Change recording')),
-                IconButton(
-                    tooltip: 'Edit note',
+                        : 'Change recording'),
+                StripAction(
                     icon: const Icon(Icons.edit_note),
+                    label: 'Edit note',
+                    tooltip: 'Edit note',
                     onPressed: () async {
                       await editNote(context, widget.storage, moment);
                       if (mounted) setState(() {});
                     }),
-                IconButton(
+                StripAction(
                     tooltip: 'Delete moment',
+                    label: 'Delete',
+                    color: AppColors.error,
                     icon: const Icon(Icons.delete_outline),
                     onPressed: () => _update(moment, delete: true)),
               ]),

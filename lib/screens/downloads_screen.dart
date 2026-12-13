@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+
 import '../models/episode.dart';
 import '../services/audio_player_service.dart';
 import '../services/download_service.dart';
 import '../services/storage_service.dart';
 import '../ui/theme/app_theme_tokens.dart';
+import '../widgets/action_strip.dart';
 import '../widgets/episode_list_item.dart';
 
 class DownloadsScreen extends StatefulWidget {
@@ -51,19 +53,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
         content: const Text(
           'Are you sure you want to delete all downloaded episodes? This action cannot be undone.',
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-            ),
-            child: const Text('Delete All'),
-          ),
-        ],
+        actions: const [ConfirmActions(label: 'Delete All')],
       ),
     );
 
@@ -135,13 +125,11 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
           if (downloadedEpisodes.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(right: AppSpacing.xs),
-              child: TextButton.icon(
+              child: StripAction(
                 onPressed: _deleteAllDownloads,
-                icon: const Icon(Icons.delete_outline, size: 18),
-                label: const Text('Delete All'),
-                style: TextButton.styleFrom(
-                  foregroundColor: theme.colorScheme.error,
-                ),
+                icon: const Icon(Icons.delete_outline),
+                label: 'Delete All',
+                color: AppColors.error,
               ),
             ),
         ],
@@ -309,72 +297,32 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                           playerService: widget.playerService,
                           storageService: widget.storageService,
                           onOpenPlayer: widget.onPlayEpisode,
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
+                          detail: downloaded.formattedFileSize,
+                          trailing: ActionStrip.compact(
                             children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppColors.surfaceRaised,
-                                  borderRadius:
-                                      BorderRadius.circular(AppRadii.xs),
-                                  border: Border.all(color: AppColors.outline),
-                                ),
-                                child: Text(
-                                  downloaded.formattedFileSize,
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: AppColors.textSecondary,
-                                  ),
-                                ),
-                              ),
-                              if (downloaded.type == DownloadType.auto) ...[
-                                const SizedBox(width: AppSpacing.xxs),
-                                Tooltip(
-                                  message: 'Keep downloaded',
-                                  child: InkWell(
-                                    borderRadius:
-                                        BorderRadius.circular(AppRadii.pill),
-                                    onTap: () =>
-                                        _downloadService.downloadEpisode(
-                                      episode,
-                                      type: DownloadType.manual,
-                                    ),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 7,
-                                        vertical: 3,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: AppColors.surfaceRaised,
-                                        borderRadius: BorderRadius.circular(
-                                            AppRadii.pill),
-                                        border: Border.all(
-                                            color: AppColors.outline),
-                                      ),
-                                      child: Text(
-                                        'AUTO',
-                                        style: AppTypography.kicker(
-                                          size: 9,
-                                          letterSpacing: 0.6,
-                                          color: AppColors.textSecondary,
-                                        ),
-                                      ),
+                              if (downloaded.type == DownloadType.auto)
+                                StripAction(
+                                  label: 'Keep downloaded',
+                                  icon: Padding(
+                                    padding: const EdgeInsets.all(4),
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text('AUTO',
+                                          style: AppTypography.kicker(
+                                              size: 9, letterSpacing: 0.6)),
                                     ),
                                   ),
+                                  onPressed: () =>
+                                      _downloadService.downloadEpisode(episode,
+                                          type: DownloadType.manual),
                                 ),
-                              ],
-                              const SizedBox(width: 4),
-                              IconButton(
+                              StripAction(
                                 icon: const Icon(Icons.delete_outline),
-                                tooltip: 'Delete download',
+                                label: 'Delete download',
                                 onPressed: () => _deleteDownload(
-                                  downloaded.episodeId,
-                                  downloaded.episodeName,
-                                ),
-                                color: theme.colorScheme.error,
+                                    downloaded.episodeId,
+                                    downloaded.episodeName),
+                                color: AppColors.error,
                               ),
                             ],
                           ),

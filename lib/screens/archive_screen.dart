@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
 import '../models/archive_day.dart';
 import '../models/episode.dart';
 import '../models/listening_progress.dart';
@@ -7,8 +8,9 @@ import '../models/show.dart';
 import '../models/show_index.dart';
 import '../services/audio_player_service.dart';
 import '../services/storage_service.dart';
-import '../ui/theme/app_theme_tokens.dart';
 import '../ui/player/player_hero_cover.dart';
+import '../ui/theme/app_theme_tokens.dart';
+import '../widgets/action_strip.dart';
 import '../widgets/archive_retry.dart';
 import '../widgets/episode_list_item.dart';
 import '../widgets/show_list_item.dart';
@@ -377,10 +379,10 @@ class _ArchiveScreenState extends State<ArchiveScreen>
                   style: theme.textTheme.bodyLarge,
                 ),
                 const SizedBox(height: AppSpacing.md),
-                ElevatedButton.icon(
+                StripAction(
                   onPressed: () => widget.onRequestDay?.call(day),
                   icon: const Icon(Icons.refresh),
-                  label: const Text('Try again'),
+                  label: 'Try again',
                 ),
               ],
             ),

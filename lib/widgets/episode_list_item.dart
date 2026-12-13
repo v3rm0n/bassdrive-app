@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
+
 import '../models/episode.dart';
 import '../models/listening_progress.dart';
 import '../models/show.dart';
-import '../services/download_service.dart';
 import '../services/audio_player_service.dart';
+import '../services/download_service.dart';
 import '../services/storage_service.dart';
 import '../ui/theme/app_theme_tokens.dart';
 import '../utils/copy_link.dart';
-
+import 'action_strip.dart';
 import 'episode_download_button.dart';
 
 // Re-export DownloadType for convenience
@@ -20,6 +21,7 @@ class EpisodeListItem extends StatefulWidget {
   final StorageService storageService;
   final VoidCallback? onOpenPlayer;
   final Widget? trailing;
+  final String? detail;
   final DownloadService? downloadService;
 
   /// Whether to repeat the show name under the title. Off inside a show page.
@@ -33,6 +35,7 @@ class EpisodeListItem extends StatefulWidget {
     required this.storageService,
     this.onOpenPlayer,
     this.trailing,
+    this.detail,
     this.downloadService,
     this.showShowName = true,
   });
@@ -216,7 +219,7 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
           color: isCurrentEpisode ? AppColors.signal : AppColors.outline,
         ),
       ),
-      child: Center(child: child),
+      child: Center(child: FittedBox(fit: BoxFit.scaleDown, child: child)),
     );
   }
 
@@ -254,6 +257,7 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
 
     final dateLabel = widget.episode.dateLabel;
     final notes = [
+      if (widget.detail != null) widget.detail!,
       if (widget.showShowName) widget.episode.show,
       if (!widget.showShowName && dateLabel != null) 'Aired $dateLabel',
       if (isCompleted) 'Played',
@@ -281,8 +285,55 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
               bottom: const BorderSide(color: AppColors.outline),
             ),
           ),
-          child: Row(
-            children: [
+          child: LayoutBuilder(builder: (context, bounds) {
+            // Reserve room for the title beside three 48px controls. On small
+            // screens the commands can sit below it without shrinking targets.
+            final below = bounds.maxWidth <
+                220 + MediaQuery.textScalerOf(context).scale(112);
+            final actions = widget.trailing ??
+                ActionStrip.compact(
+                  raised: isCurrentEpisode,
+                  children: [
+                    StripAction(
+                      icon: Icon(_isFavourite
+                          ? Icons.favorite
+                          : Icons.favorite_border),
+                      label: _isFavourite
+                          ? 'Remove from favourites'
+                          : 'Add to favourites',
+                      selected: _isFavourite,
+                      onPressed: _toggleFavourite,
+                    ),
+                    if (DownloadService.isSupported)
+                      EpisodeDownloadButton(
+                        episode: widget.episode,
+                        service: widget.downloadService ?? DownloadService(),
+                      ),
+                    PopupMenuButton<String>(
+                      tooltip: 'More options',
+                      icon: const Icon(Icons.more_vert, size: 20),
+                      iconColor: AppColors.textPrimary,
+                      padding: EdgeInsets.zero,
+                      onSelected: _handleMenuAction,
+                      itemBuilder: (context) => const [
+                        PopupMenuItem(value: 'next', child: Text('Play next')),
+                        PopupMenuItem(
+                            value: 'add', child: Text('Add to queue')),
+                        PopupMenuItem(
+                          value: 'copy',
+                          child: Row(
+                            children: [
+                              Icon(Icons.link_rounded, size: 20),
+                              SizedBox(width: AppSpacing.sm),
+                              Text('Copy link'),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                );
+            final metadata = Row(children: [
               _leading(
                 isCurrentEpisode: isCurrentEpisode,
                 isPlaying: isCurrentlyPlaying,
@@ -302,7 +353,7 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
                                 ? AppColors.textSecondary
                                 : AppColors.textPrimary,
                       ),
-                      maxLines: 2,
+                      maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                     ),
                     if (notes.isNotEmpty) ...[
@@ -331,55 +382,17 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
                   ],
                 ),
               ),
-              widget.trailing ??
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (DownloadService.isSupported)
-                        EpisodeDownloadButton(
-                          episode: widget.episode,
-                          service: widget.downloadService ?? DownloadService(),
-                          idleColor: AppColors.textMuted,
-                        ),
-                      IconButton(
-                        icon: Icon(
-                          _isFavourite ? Icons.favorite : Icons.favorite_border,
-                        ),
-                        tooltip: _isFavourite
-                            ? 'Remove from favourites'
-                            : 'Add to favourites',
-                        color: _isFavourite
-                            ? AppColors.signal
-                            : AppColors.textMuted,
-                        onPressed: _toggleFavourite,
-                      ),
-                      PopupMenuButton<String>(
-                        tooltip: 'More options',
-                        icon: const Icon(Icons.more_vert, size: 20),
-                        iconColor: AppColors.textMuted,
-                        padding: EdgeInsets.zero,
-                        onSelected: _handleMenuAction,
-                        itemBuilder: (context) => const [
-                          PopupMenuItem(
-                              value: 'next', child: Text('Play next')),
-                          PopupMenuItem(
-                              value: 'add', child: Text('Add to queue')),
-                          PopupMenuItem(
-                            value: 'copy',
-                            child: Row(
-                              children: [
-                                Icon(Icons.link_rounded, size: 20),
-                                SizedBox(width: AppSpacing.sm),
-                                Text('Copy link'),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-            ],
-          ),
+              if (!below) ...[const SizedBox(width: AppSpacing.xs), actions],
+            ]);
+            if (!below) return metadata;
+            return Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  metadata,
+                  const SizedBox(height: AppSpacing.xs),
+                  actions,
+                ]);
+          }),
         ),
       ),
     );

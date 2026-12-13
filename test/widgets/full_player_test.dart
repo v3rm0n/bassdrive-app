@@ -13,6 +13,7 @@ import 'package:bassdrive_radio/ui/player/volume_control.dart';
 import 'package:bassdrive_radio/ui/theme/app_theme_tokens.dart';
 import 'package:bassdrive_radio/utils/platform_utils.dart';
 import 'package:bassdrive_radio/utils/theme.dart';
+import 'package:bassdrive_radio/widgets/action_strip.dart';
 import 'package:bassdrive_radio/widgets/episode_list_item.dart';
 import 'package:bassdrive_radio/widgets/full_player.dart';
 import 'package:bassdrive_radio/widgets/mini_player.dart';
@@ -954,9 +955,9 @@ void main() {
     expect(find.byIcon(Icons.download_done), findsOneWidget);
     final downloaded = find.ancestor(
       of: find.byTooltip('Downloaded'),
-      matching: find.byType(IconButton),
+      matching: find.byType(StripAction),
     );
-    expect(tester.widget<IconButton>(downloaded).onPressed, isNull);
+    expect(tester.widget<StripAction>(downloaded).onPressed, isNull);
 
     downloads.update(_archiveEpisode.id, DownloadStatus.error);
     await tester.pump();

@@ -3,20 +3,17 @@ import 'package:flutter/material.dart';
 import '../models/episode.dart';
 import '../services/download_service.dart';
 import '../ui/theme/app_theme_tokens.dart';
+import 'action_strip.dart';
 
 class EpisodeDownloadButton extends StatefulWidget {
   const EpisodeDownloadButton({
     super.key,
     required this.episode,
     required this.service,
-    required this.idleColor,
-    this.showLabel = false,
   });
 
   final Episode episode;
   final DownloadService service;
-  final Color idleColor;
-  final bool showLabel;
 
   @override
   State<EpisodeDownloadButton> createState() => _EpisodeDownloadButtonState();
@@ -81,61 +78,42 @@ class _EpisodeDownloadButtonState extends State<EpisodeDownloadButton> {
 
   @override
   Widget build(BuildContext context) {
-    switch (_shown.status) {
-      case DownloadStatus.notDownloaded:
-        if (widget.showLabel) {
-          return Tooltip(
-            message: 'Download episode',
-            child: TextButton.icon(
-              style: TextButton.styleFrom(
-                  foregroundColor: widget.idleColor,
-                  padding: const EdgeInsets.symmetric(horizontal: 4)),
-              icon: const Icon(Icons.download_outlined),
-              label: const Text('Download'),
-              onPressed: download,
-            ),
-          );
-        }
-        return IconButton(
+    return switch (_shown.status) {
+      DownloadStatus.notDownloaded => StripAction(
           icon: const Icon(Icons.download_outlined),
+          label: 'Download',
           tooltip: 'Download episode',
-          color: widget.idleColor,
           onPressed: download,
-        );
-      case DownloadStatus.downloading:
-        return Tooltip(
-          message: 'Downloading ${_shown.percent}%',
-          child: SizedBox(
-            width: 44,
-            height: 44,
-            child: Center(
-              child: SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(
-                  value: _shown.percent / 100,
-                  strokeWidth: 2,
-                  color: AppColors.signal,
-                  backgroundColor: AppColors.outline,
-                ),
-              ),
+        ),
+      DownloadStatus.downloading => StripAction(
+          label: '${_shown.percent}%',
+          tooltip: 'Downloading ${_shown.percent}%',
+          color: AppColors.signal,
+          icon: SizedBox.square(
+            dimension: 20,
+            child: CircularProgressIndicator(
+              value: _shown.percent / 100,
+              strokeWidth: 2,
+              color: AppColors.signal,
+              backgroundColor: AppColors.outline,
             ),
           ),
-        );
-      case DownloadStatus.downloaded:
-        return const IconButton(
-          icon: Icon(Icons.download_done),
-          tooltip: 'Downloaded',
-          disabledColor: AppColors.signal,
           onPressed: null,
-        );
-      case DownloadStatus.error:
-        return IconButton(
+        ),
+      DownloadStatus.downloaded => const StripAction(
+          label: 'Downloaded',
+          tooltip: 'Downloaded',
+          icon: Icon(Icons.download_done),
+          color: AppColors.signal,
+          onPressed: null,
+        ),
+      DownloadStatus.error => StripAction(
           icon: const Icon(Icons.error_outline),
-          tooltip: 'Download failed. Retry',
           color: AppColors.error,
+          label: 'Retry',
+          tooltip: 'Download failed. Retry',
           onPressed: download,
-        );
-    }
+        ),
+    };
   }
 }

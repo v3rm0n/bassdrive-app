@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bassdrive · Control concepts</title>
+<style>
+@font-face { font-family: Instrument; font-weight: 600; src: url(../assets/google_fonts/InstrumentSans-SemiBold.ttf) }
+@font-face { font-family: Instrument; font-weight: 700; src: url(../assets/google_fonts/InstrumentSans-Bold.ttf) }
+@font-face { font-family: Display; src: url(../assets/google_fonts/BigShoulders-Black.ttf) }
+:root {
+  color-scheme: light dark;
+  --line: var(--border, #8885);
+  --quiet: var(--muted-foreground, GrayText);
+  --ink: #151413;
+  --surface: #242321;
+  --rule: #383532;
+  --paper: #fff9ed;
+  --dim: #c4bfb7;
+  --signal: #ffce48;
+}
+* { box-sizing: border-box }
+body { margin: 0; color: var(--foreground, CanvasText); font: 14px/1.45 var(--font-sans, system-ui) }
+main { margin: auto; max-width: 800px }
+button { color: inherit; background: none; font: inherit; cursor: pointer; border: 0; padding: 0; touch-action: manipulation }
+button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px }
+button:disabled { cursor: default }
+svg { width: 20px; height: 20px; flex: none; display: block }
+header, nav, #reset, .name, .meta, .row, .subhead, .transport { display: flex; align-items: center }
+header { justify-content: space-between; gap: 6px; margin-bottom: 16px }
+nav { padding: 3px; border: 1px solid var(--line); border-radius: 10px }
+nav button, #reset { font-size: 13px; font-weight: 600; padding: 7px 14px; border-radius: 7px }
+nav button:hover, #reset:hover { background: var(--secondary, #8882) }
+nav [aria-pressed=true], nav [aria-pressed=true]:hover { color: var(--background, Canvas); background: var(--foreground, CanvasText) }
+#reset { gap: 6px; padding-inline: 8px }
+#reset svg { width: 16px }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) 46%; gap: 24px }
+#options { display: grid; grid-template-rows: repeat(3, 1fr) }
+article { border-top: 1px solid var(--line); padding: 15px 0; display: grid; align-content: center; gap: 12px }
+article:last-child { border-bottom: 1px solid var(--line) }
+.choose { text-align: left; display: grid; gap: 5px; border-radius: 6px }
+.choose:focus-visible { outline-offset: 3px }
+.name { gap: 10px; font-size: 19px; line-height: 1.25; font-weight: 650; letter-spacing: -.5px }
+.name::before { content: ''; width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--quiet) }
+.choose[aria-pressed=true] .name::before { background: radial-gradient(circle, currentColor 44%, transparent 48%); border-color: currentColor }
+.choose:hover .name::before { border-color: currentColor }
+.copy { font-size: 13px; color: color-mix(in srgb, currentColor 80%, transparent); text-wrap: pretty }
+.demo { font: 600 14px/1.3 Instrument, sans-serif; background: var(--ink); color: var(--paper); border-radius: var(--radius, 12px); box-shadow: 0 0 0 1px #8883 }
+.sample { display: grid; align-items: center; min-height: 88px; padding: 12px }
+#screen { position: relative; overflow: hidden; align-self: start; container-type: inline-size; min-height: 552px }
+#screen:focus { outline: none }
+.cover, .thumb { position: relative; overflow: hidden; background: var(--surface) }
+.cover { aspect-ratio: 447 / 412 }
+.cover img { position: absolute; width: 322.15%; right: 0; top: 0; max-width: none }
+.thumb { width: 46px; height: 46px; border-radius: 6px; flex: none }
+.thumb img { position: absolute; width: 3000%; max-width: none; left: -506.25%; top: -758.33% }
+.brand { position: absolute; left: 16px; top: 12px; display: flex; align-items: center; gap: 6px; transform: skew(-7deg); font: 21px/1 Display, Impact, sans-serif }
+.brand svg { width: 21px }
+.body { padding: 10px 16px 16px }
+.kicker { font: 700 10.5px/1.3 Instrument, sans-serif; text-transform: uppercase; letter-spacing: 1.2px; color: var(--dim) }
+.yellow, .byline { color: var(--signal) }
+.meta, .subhead { justify-content: space-between; gap: 8px }
+.meta { margin: 9px 0 6px }
+.headline { font: 12.6cqw/.99 Display, Impact, sans-serif; text-transform: uppercase }
+.play { flex: none; width: max(48px, 16cqw); aspect-ratio: 1; background: var(--signal); color: #1a1405; border-radius: 50%; display: grid; place-items: center }
+.play svg { width: 51%; height: auto }
+.play:hover { background: #ffda77 }
+.play:active { background: #e6bc2e }
+.byline { margin-bottom: 12px }
+.subhead { margin-top: 15px; padding: 14px 0 10px; border-top: 1px solid var(--rule) }
+.row { gap: 10px }
+.info { flex: 1; min-width: 0 }
+.info small, .muted { display: block; color: var(--dim); margin-top: 4px; font-size: 12px }
+.row + .row { border-top: 1px solid var(--rule) }
+.entry { min-height: 66px; padding: 8px 0 }
+.transport { justify-content: center; gap: 16px; margin: 6px auto 16px }
+.transport > button:not(.play) { display: grid; place-items: center; min-width: 48px; min-height: 48px }
+.transport svg { width: 26px; height: 26px }
+.transport .skip { position: relative; font-size: 10px }
+.skip span { position: absolute; top: 19px }
+.skip:last-child svg { transform: scaleX(-1) }
+.timeline { height: 4px; background: var(--rule); border-radius: 3px; overflow: hidden; margin: 18px 0 5px }
+.timeline i { display: block; height: 100%; background: var(--signal) }
+.times { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums }
+.library { padding-top: 24px }
+.library .headline { margin-bottom: 12px }
+.library .subhead { margin-top: 22px }
+.overlay { position: absolute; inset: 0; background: #0008; display: flex; align-items: end }
+.sheet { width: 100%; padding: 18px 16px; border-radius: 16px 16px 0 0; background: var(--ink); box-shadow: 0 -1px var(--rule) }
+.sheet .headline { font-size: 28px }
+.sheet .row { margin-bottom: 8px }
+.sheet .muted { margin: 20px 0 }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+
+/* All three designs share action order, icons, states and a 48px target. */
+.group { display: flex; align-items: stretch; container-type: inline-size }
+.group.compact { flex: none; container-type: normal }
+.action { min-height: 48px; min-width: 48px; flex: 1; display: flex; justify-content: center; align-items: center; gap: 8px; position: relative; font-size: 14px; white-space: nowrap }
+.action .symbol { position: relative; display: flex; align-items: center; gap: 6px }
+.count { font: 18px/1 Display, Impact, sans-serif; color: var(--signal); font-variant-numeric: tabular-nums }
+.active, .accent { color: var(--signal) }
+.danger { color: #ff8c84 }
+.action:enabled:hover { background-color: #ffffff10 }
+.action:enabled:active { background-color: #ffffff1c }
+@media (prefers-reduced-motion: no-preference) {
+  .action { transition: background-color 140ms, color 140ms, transform 140ms }
+}
+
+/* A single surface for related actions, including icon-only rows. */
+.strip .group { background: var(--surface); border-radius: 10px }
+.strip .action { border-radius: 9px }
+.strip .action + .action::before { content: ''; position: absolute; left: 0; width: 1px; height: 20px; background: #514d47 }
+.strip .count { order: 2 }
+.strip .symbol { display: contents }
+
+@container (max-width: 379px) {
+  .strip .trio .action { flex-direction: column; gap: 4px; font-size: 12px; min-height: 62px }
+  .strip .trio .symbol { display: flex }
+  .strip .trio .action + .action::before { height: 28px }
+}
+
+@container (max-width: 315px) {
+  .strip .action { gap: 5px; font-size: 13px }
+}
+
+/* Distinct key caps. The upper lamp lights for saved and enabled states. */
+.keys .group { gap: 7px }
+.keys .action {
+  flex-direction: column; gap: 5px; min-height: 64px; border-radius: 6px;
+  background: linear-gradient(#ffffff09, #0001), #302e2b;
+  box-shadow: inset 0 1px #ffffff20, inset 0 -3px #201e1c, 0 1px 2px #0008;
+  font: 700 10.5px/1.2 Instrument, sans-serif; letter-spacing: 1px; text-transform: uppercase;
+}
+.keys .action::before { content: ''; position: absolute; top: 7px; right: 7px; width: 5px; height: 5px; border-radius: 50%; background: #161513; box-shadow: 0 1px #fff2 }
+.keys .active::before { background: var(--signal); box-shadow: 0 0 7px #ffce4877 }
+.keys .action:enabled:hover { background-color: #413e39 }
+.keys .action:enabled:active { transform: translateY(2px); background-color: #252321; box-shadow: inset 0 2px 3px #0006 }
+.keys .compact .action { min-height: 48px }
+.keys .compact { gap: 4px }
+@container (max-width: 325px) {
+  .keys .trio .action:nth-child(2) { flex: 1.2 }
+  .keys .trio .action { letter-spacing: .5px }
+}
+
+/* The station's condensed lettering and slanted signal mark. */
+.type .group { align-items: center }
+.type .group:not(.compact) .action { flex: 1 1 auto }
+.type .action { font: 21px/1 Display, Impact, sans-serif; text-transform: uppercase; gap: 8px; border-radius: 4px }
+.type .action + .action::before { content: ''; position: absolute; left: 0; height: 18px; width: 3px; background: #736c61; transform: skew(-10deg) }
+.type .count { order: 2; font-size: .85em; align-self: center }
+.type .symbol { display: contents }
+.type .active::after { content: ''; height: 3px; width: 18px; background: currentColor; position: absolute; bottom: 1px; transform: skew(-10deg) }
+.type .trio .action { font-size: clamp(16px, 5.5cqw, 20px); gap: 5px }
+.type .trio svg { width: 17px }
+@container (max-width: 379px) {
+  .type .trio svg { display: none }
+}
+@container (max-width: 315px) {
+  .type .action { font-size: 18px; gap: 6px }
+}
+@container (max-width: 279px) {
+  .type .action { font-size: 17px }
+  .strip .action { gap: 4px; font-size: 12px }
+  .keys .action { font-size: 10px; letter-spacing: .5px }
+}
+@media (max-width: 670px) {
+  main { max-width: 420px }
+  .grid { grid-template-columns: minmax(0,1fr); gap: 16px }
+  header { margin-bottom: 8px }
+  article { padding: 12px 0; gap: 8px }
+  .name { font-size: 17px }
+  .sample { padding: 8px; min-height: 0 }
+  nav button { padding: 7px 9px; font-size: 12px }
+}
+@media (max-width: 400px) {
+  #reset span { display: none }
+  nav button { padding-inline: 7px }
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <nav aria-label="Preview screen"></nav>
+  <button id="reset" title="Reset demo" aria-label="Reset demo"></button>
+</header>
+<div class="grid">
+  <section id="options" aria-label="Choose a design"></section>
+  <section id="screen" class="demo" aria-label="Bassdrive preview" tabindex="-1"></section>
+</div>
+<div role="status" class="sr"></div>
+</main>
+<script>
+const designs = [
+  ['strip', 'Action strip', 'One charcoal bar gives each action equal space. The queue count sits beside the label.'],
+  ['keys', 'Deck keys', 'Each action gets its own key. A small light stays on for favourites, downloads and followed shows.'],
+  ['type', 'Poster type', 'The same lettering as the show title, with slanted dividers borrowed from the Bassdrive logo.']
+];
+const paths = {
+  bookmark: 'M6 21V5Q6 3 8 3H14M18 11V21L12 17L6 21M19 2V8M16 5H22',
+  queue: 'M3 5H16M3 11H13M3 17H10M17 10V17A2.5 2.5 0 1 1 14.5 14.5H17M17 10L21 9',
+  heart: 'M12 21L3.8 12.6C-2 6.4 6.4 -1 12 6C17.6 -1 26 6.4 20.2 12.6Z',
+  download: 'M12 3V15M7 10L12 15L17 10M4 16V20H20V16',
+  check: 'M4 12L9 17L20 6', plus: 'M5 12H19M12 5V19', close: 'M6 6L18 18M6 18L18 6',
+  play: 'M7 4L20 12L7 20Z', pause: 'M6 4H10V20H6ZM14 4H18V20H14Z',
+  reset: 'M3 4V10H9M3 10A9 9 0 1 1 4 17',
+  logo: 'M2 9V15M7 5V19M12 1V23M17 5V19M22 9V15',
+  trash: 'M3 6H21M9 6V3H15V6M5 6L6 21H18L19 6M10 10V17M14 10V17',
+  skip: 'M6 5H13A8 8 0 1 1 4 13M9 1L5 5L9 9'
+};
+function icon(name, filled = false) {
+  const solid = filled || ['play','pause'].includes(name);
+  return `<svg aria-hidden="true" viewBox="0 0 24 24" fill="${solid ? 'currentColor' : 'none'}" stroke="currentColor"
+    stroke-width="${name === 'pause' ? 0 : name === 'logo' ? 3 : 2}" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`;
+}
+const screens = ['Live', 'Episode', 'Show', 'Downloads'];
+const dates = ['16 Nov 2026','9 Nov 2026','2 Nov 2026','26 Oct 2026','19 Oct 2026'];
+const options = document.querySelector('#options');
+const screenPane = document.querySelector('#screen');
+const nav = document.querySelector('nav');
+const reset = document.querySelector('#reset');
+const statusLine = document.querySelector('[role=status]');
+const front = document.querySelector('main');
+let selected = 0, page = 'Live', sheet, momentTimer, state;
+function initial() {
+  clearTimeout(momentTimer);
+  statusLine.textContent = '';
+  state = { queue: ['Translation Sound', 'Rinse N Wash'], saved: false, following: false, playing: true,
+    favourites: new Set([1]), downloads: new Set([1, 3, 4]), position: 2472 };
+  sheet = null;
+}
+reset.innerHTML = icon('reset') + '<span>Reset demo</span>';
+nav.innerHTML = screens.map(p => `<button data-page="${p}">${p}</button>`).join('');
+options.innerHTML = designs.map(([style, title, copy], i) => `
+  <article class="${style}" data-design="${i}">
+    <button class="choose"><span class="name">${title}</span><span class="copy">${copy}</span></button>
+    <div class="demo sample" role="group" aria-label="${title} actions"></div>
+  </article>`).join('');
+
+// Use the same controls in the comparison and in context.
+function action(id, glyph, label, style = '', compact = false) {
+  const count = id === 'queue' && state.queue.length;
+  const toggle = id === 'follow' || id.startsWith('fav');
+  const disabled = id.startsWith('get') && style === 'active';
+  return `<button data-action="${id}" class="action ${style}" aria-label="${label}${count ? ', '+count : ''}" title="${label}"
+    ${toggle ? 'aria-pressed="'+(style === 'active')+'"' : ''} ${disabled ? 'disabled' : ''}>
+    <span class="symbol">${icon(glyph, glyph === 'heart' && style === 'active')}${count ? '<span class="count">'+count+'</span>' : ''}</span>
+    ${compact ? '' : '<span>'+label+'</span>'}</button>`;
+}
+function group(buttons, compact = false) {
+  return `<div class="group ${compact ? 'compact' : buttons.length === 3 ? 'trio' : ''}">${buttons.join('')}</div>`;
+}
+function fav(i, compact) {
+  return state.favourites.has(i) ? action('fav'+i, 'heart', 'Saved', 'active', compact) : action('fav'+i, 'heart', 'Favourite', '', compact);
+}
+function download(i, compact) {
+  return state.downloads.has(i) ? action('get'+i, 'check', 'Downloaded', 'active', compact) : action('get'+i, 'download', 'Download', '', compact);
+}
+function controls(inPlayer = false) {
+  const queue = action('queue','queue','Queue');
+  switch (page) {
+    case 'Live':
+      if (inPlayer && !state.playing) return group([queue]);
+      return group([state.saved ? action('moment','check','Moment saved','active') : action('moment','bookmark','Save moment'), queue]);
+    case 'Episode': return group([fav(0), download(0), queue]);
+    case 'Show': return group([action('latest','play','Play latest','accent'), state.following ?
+      action('follow','check','Following','active') : action('follow','plus','Follow')]);
+    case 'Downloads': return group([action('cancel','close','Cancel'), action('delete','trash','Delete all','danger')]);
+  }
+}
+const art = '<img alt="" src="../screenshots/DESKTOP.PNG">';
+const hero = `<div class="cover">${art}<span class="brand">${icon('logo')}BASSDRIVE</span></div>`;
+const title = '<div class="headline">The Prague<br>Connection</div>';
+const info = (name, detail) => `<div class="info">${name}<small>${detail}</small></div>`;
+const time = s => Math.floor(s/60) + ':' + String(s%60).padStart(2,'0');
+function player() {
+  const live = page === 'Live';
+  const play = `<button class="play" data-action="play" aria-label="${state.playing ? 'Pause' : 'Play'}">${icon(state.playing ? 'pause' : 'play')}</button>`;
+  const timeline = `<div class="timeline"><i style="width:${state.position/7080*100}%"></i></div>
+    <div class="times muted"><span>${time(state.position)}</span><span>118:00</span></div>
+    <div class="transport">
+      <button class="skip" data-action="back" aria-label="Back 10 seconds">${icon('skip')}<span>10</span></button>${play}
+      <button class="skip" data-action="forward" aria-label="Forward 10 seconds">${icon('skip')}<span>10</span></button>
+    </div>`;
+  const upcoming = `<div class="subhead kicker">Up next</div>
+    <div class="row"><div class="thumb">${art}</div>${info('Translation Sound','14:00 · with Rogue State')}</div>`;
+  return `${hero}<div class="body">
+    <div class="kicker yellow">${live ? '12:00 — 14:00 &nbsp; / &nbsp; Prague, Czechia' : 'From archive &nbsp; / &nbsp; '+dates[0]}</div>
+    <div class="meta">${title}${live ? play : ''}</div>
+    <div class="byline">with Blofeld</div>
+    ${live ? '' : timeline}${controls(true)}${live ? upcoming : ''}
+  </div>`;
+}
+function show() {
+  return `<div class="body library">${title}<div class="byline">with Blofeld</div>${controls()}
+    <div class="subhead kicker">Episodes<span>5 sets</span></div>
+    ${dates.map((date,i) => `<div class="row entry">${info(date,'The Prague Connection')}${group([fav(i,true), download(i,true)],true)}</div>`).join('')}
+  </div>`;
+}
+function downloads() {
+  const items = [...state.downloads].sort();
+  return `<div class="body library"><div class="headline">Downloads</div>
+    <div class="byline">${items.length} ${items.length === 1 ? 'set' : 'sets'} available offline</div>
+    ${items.map(i => `<div class="row entry">${info('The Prague Connection',dates[i])}${group([action('remove'+i,'trash','Delete download','danger',true)],true)}</div>`).join('')}
+    <div class="subhead kicker">Storage</div>
+    ${items.length ? group([action('confirm','trash','Delete all','danger')]) : '<p class="muted">Download an episode to listen offline.</p>'}
+  </div>`;
+}
+function overlay() {
+  if (sheet === 'queue') {
+    const rows = state.queue.map((name,i) => `<div class="row entry">${info(name, 'Up next · '+(i+1))}
+      ${group([action('drop'+i,'close','Remove '+name,'',true)],true)}</div>`).join('');
+    return `<div class="row"><div class="headline info">Up next</div>${group([action('cancel','close','Close queue','',true)],true)}</div>
+      ${rows || '<p class="muted">The queue is empty.</p>'}`;
+  }
+  return `<div class="headline">Delete all downloads?</div>
+    <p class="muted">This removes the offline copies from this device. Your favourites stay saved.</p>${controls()}`;
+}
+function render() {
+  const focused = document.activeElement;
+  const inPlayer = screenPane.contains(focused);
+  const design = focused.closest('article');
+  nav.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.page === page));
+  options.querySelectorAll('article').forEach((a,i) => {
+    a.querySelector('.choose').setAttribute('aria-pressed', i === selected);
+    a.querySelector('.sample').innerHTML = controls();
+  });
+  screenPane.className = 'demo '+designs[selected][0];
+  const content = page === 'Show' ? show() : page === 'Downloads' ? downloads() : player();
+  screenPane.innerHTML = sheet ? `<div inert>${content}</div><div class="overlay"><div class="sheet" role="dialog" aria-label="${sheet === 'queue' ? 'Up next' : 'Confirm deletion'}">${overlay()}</div></div>` : content;
+  if (focused.dataset.action || inPlayer) {
+    const root = design || screenPane.querySelector('.sheet') || screenPane;
+    const target = root.querySelector(`button[data-action="${focused.dataset.action}"]:enabled`) || root.querySelector('button:enabled') || screenPane;
+    target.focus({preventScroll:true});
+  }
+}
+function go(next) {
+  page = next;
+  sheet = page === 'Downloads' && state.downloads.size ? 'confirm' : null;
+}
+function perform(id) {
+  const index = Number(id.match(/\d+$/)?.[0]);
+  switch (id) {
+    case 'moment':
+      state.playing = true;
+      state.saved = true;
+      statusLine.textContent = 'Moment saved';
+      clearTimeout(momentTimer);
+      momentTimer = setTimeout(() => { state.saved = false; statusLine.textContent = ''; render() }, 2000);
+      break;
+    case 'queue': sheet = 'queue'; break;
+    case 'cancel': sheet = null; break;
+    case 'confirm': sheet = 'confirm'; break;
+    case 'delete': state.downloads.clear(); sheet = null; break;
+    case 'follow': state.following = !state.following; break;
+    case 'latest': state.position = 0; state.playing = true; go('Episode'); break;
+    case 'play': state.playing = !state.playing; break;
+    case 'back': state.position = Math.max(0, state.position-10); break;
+    case 'forward': state.position = Math.min(7080, state.position+10); break;
+    default:
+      if (id.startsWith('fav')) {
+        if (!state.favourites.delete(index)) state.favourites.add(index);
+      } else if (id.startsWith('get')) state.downloads.add(index);
+      else if (id.startsWith('remove')) state.downloads.delete(index);
+      else if (id.startsWith('drop')) state.queue.splice(index,1);
+  }
+}
+front.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (event.target.classList.contains('overlay')) { sheet = null; render(); return }
+  if (!button) return;
+  const article = button.closest('article');
+  if (article) selected = Number(article.dataset.design);
+  if (button === reset) { initial(); go('Live') }
+  if (button.dataset.page) go(button.dataset.page);
+  if (button.dataset.action) perform(button.dataset.action);
+  render();
+  if (article && matchMedia('(max-width:670px)').matches && (button.dataset.action === 'queue' || button.classList.contains('choose'))) {
+    screenPane.scrollIntoView({block:'nearest'});
+  }
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && sheet) { sheet = null; render() }
+});
+initial();
+render();
+</script>
+</body>
+</html>
