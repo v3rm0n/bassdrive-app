@@ -20,11 +20,13 @@ class UpcomingBroadcast extends StatefulWidget {
   const UpcomingBroadcast({
     super.key,
     required this.schedule,
+    this.archiveShows = const [],
     this.onTap,
     this.clock = DateTime.now,
   });
 
   final List<ScheduledShow> schedule;
+  final Iterable<Show> archiveShows;
   final VoidCallback? onTap;
   final DateTime Function() clock;
 
@@ -105,7 +107,11 @@ class _UpcomingBroadcastState extends State<UpcomingBroadcast> {
             ]),
             const SizedBox(height: 12),
             Row(children: [
-              PlayerHeroCover(name: primary.name, size: 48),
+              PlayerHeroCover(
+                name: matchArchiveShow(primary, widget.archiveShows)?.name ??
+                    primary.name,
+                size: 48,
+              ),
               const SizedBox(width: 12),
               Expanded(
                   child: Column(
@@ -644,13 +650,17 @@ class _ScheduledShowRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Time rail
+          // Keep the artwork in the time column so titles retain their width.
           SizedBox(
             width: timeColumnWidth,
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                PlayerHeroCover(
+                  name: matchedArchiveShow?.name ?? show.name,
+                  size: 48,
+                ),
+                const SizedBox(height: AppSpacing.xxs),
                 Text(
                   _formatTime(context, startLocal),
                   maxLines: 1,
@@ -945,7 +955,8 @@ class _ScheduledShowRow extends StatelessWidget {
         splashColor: AppColors.signalSurface,
         child: Container(
           padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.md,
+            // Align artwork and titles with the inset live and up-next rows.
+            horizontal: AppSpacing.md + AppSpacing.sm,
             vertical: 12,
           ),
           decoration: const BoxDecoration(

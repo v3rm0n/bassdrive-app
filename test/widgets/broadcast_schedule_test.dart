@@ -1,5 +1,6 @@
 import 'package:bassdrive_radio/models/scheduled_show.dart';
 import 'package:bassdrive_radio/models/show.dart';
+import 'package:bassdrive_radio/ui/player/player_hero_cover.dart';
 import 'package:bassdrive_radio/utils/theme.dart';
 import 'package:bassdrive_radio/widgets/broadcast_schedule.dart';
 import 'package:flutter/material.dart';
@@ -63,6 +64,11 @@ void main() {
               child: UpcomingBroadcast(
                 clock: () => now,
                 onTap: () => tapped++,
+                archiveShows: [
+                  Show(
+                      name: 'The Eastside Sessions - DJ One',
+                      episodes: const []),
+                ],
                 schedule: [
                   ScheduledShow(
                     name: 'Eastside Sessions',
@@ -83,6 +89,8 @@ void main() {
 
       expect(find.text('UP NEXT'), findsOneWidget);
       expect(find.text('Eastside Sessions +1'), findsOneWidget);
+      expect(tester.widget<PlayerHeroCover>(find.byType(PlayerHeroCover)).name,
+          'The Eastside Sessions - DJ One');
       expect(find.textContaining('in 45m'), findsOneWidget);
 
       await tester.tap(find.text('Eastside Sessions +1'));
@@ -239,6 +247,11 @@ void main() {
         expect(find.text('TODAY'), findsOneWidget);
         expect(find.text('FRI'), findsOneWidget);
         expect(find.text('4 SHOWS'), findsOneWidget);
+        final covers = tester
+            .widgetList<PlayerHeroCover>(find.byType(PlayerHeroCover))
+            .map((cover) => cover.name);
+        expect(covers, contains(archivedShow.name));
+        expect(covers, contains('Live Booth Session'));
 
         // Phases: AIRED, ON AIR NOW with progress bar, UP NEXT with FOLLOWING
         expect(find.text('AIRED'), findsOneWidget);
@@ -269,6 +282,9 @@ void main() {
         await tester.tap(find.text('FRI'));
         await tester.pumpAndSettle();
         expect(find.text('Friday Launch'), findsOneWidget);
+        expect(
+            tester.widget<PlayerHeroCover>(find.byType(PlayerHeroCover)).name,
+            'Friday Launch');
         expect(find.text('1 SHOW'), findsOneWidget);
         expect(find.text('ON AIR'), findsOneWidget);
 

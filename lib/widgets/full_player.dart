@@ -714,6 +714,9 @@ class _FullPlayerState extends State<FullPlayer> {
                               if (episode == null && widget.schedule.isNotEmpty)
                                 UpcomingBroadcast(
                                     schedule: widget.schedule,
+                                    archiveShows:
+                                        widget.showIndex?.value.shows.values ??
+                                            widget.archiveShows,
                                     onTap: () =>
                                         widget.openBroadcastSchedule(context)),
                               if (PlatformUtils.supportsVolumeControl) ...[
