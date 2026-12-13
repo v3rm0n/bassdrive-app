@@ -23,14 +23,14 @@ brew install --cask v3rm0n/tap/bassdrive-radio
 ```
 
 <p float="left">
-  <img src="/screenshots/IMAGE1.PNG" width="19%" />
-  <img src="/screenshots/IMAGE5.PNG" width="19%" />
-  <img src="/screenshots/IMAGE2.PNG" width="19%" />
-  <img src="/screenshots/IMAGE3.PNG" width="19%" />
-  <img src="/screenshots/IMAGE4.PNG" width="19%" />
+  <img src="screenshots/IMAGE1.PNG" alt="Live radio with the current show and next broadcast" width="19%" />
+  <img src="screenshots/IMAGE5.PNG" alt="Broadcast schedule in local time" width="19%" />
+  <img src="screenshots/IMAGE2.PNG" alt="Monday archive with a mini player" width="19%" />
+  <img src="screenshots/IMAGE3.PNG" alt="Show episodes with listening progress" width="19%" />
+  <img src="screenshots/IMAGE4.PNG" alt="Archive player with the Switch to live button" width="19%" />
 </p>
 
-<img src="/screenshots/DESKTOP.PNG" width="98%" />
+<img src="screenshots/DESKTOP.PNG" alt="Desktop archive with the live radio player alongside it" width="98%" />
 
 ## Features
 

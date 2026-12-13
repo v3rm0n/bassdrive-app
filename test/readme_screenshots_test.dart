@@ -256,7 +256,8 @@ void main() {
         matchesGoldenFile('../screenshots/$file'),
       );
 
-  final nowPlaying = _archive['Monday']!.shows.first.episodes[1];
+  // Show different artwork for the live broadcast and the archive walkthrough.
+  final nowPlaying = _archive['Monday']!.shows[2].episodes[1];
 
   testWidgets('live and schedule', skip: !_enabled, (tester) async {
     final followedShow = _archive['Monday']!.shows[1];
@@ -290,7 +291,7 @@ void main() {
     await tester.tap(find.text('Mon'));
     await settle(tester);
 
-    await tester.tap(find.text('The Prague Connection - Blofeld'));
+    await tester.tap(find.text(nowPlaying.show));
     await settle(tester);
     await capture('IMAGE3.PNG');
   });
