@@ -584,8 +584,9 @@ class _FullPlayerState extends State<FullPlayer> {
       ),
       SafeArea(
         bottom: false,
+        minimum: const EdgeInsets.only(top: 6),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 6, 6, 0),
+          padding: const EdgeInsets.only(left: 20, right: 10),
           child: Row(children: [
             if (episode != null)
               Expanded(
@@ -608,10 +609,7 @@ class _FullPlayerState extends State<FullPlayer> {
                 child: const Text('Switch to live'),
               ))
             else if (player.isReconnecting)
-              const Flexible(child: Text('Reconnecting…'))
-            else if (episode == null && (state.isLive || liveUrl != null))
-              LiveBadge(
-                  isPlaying: state.isPlaying, isReadyState: !state.hasContent),
+              const Flexible(child: Text('Reconnecting…')),
             if (widget.inSidebar && episode == null) const Spacer(),
             _menu(
                 archive: episode != null, link: episode?.streamUrl ?? liveUrl),
@@ -649,86 +647,91 @@ class _FullPlayerState extends State<FullPlayer> {
         : state.subtitle;
 
     return Scaffold(
-      body: Center(
+      body: Align(
+          alignment: Alignment.topCenter,
           child: ConstrainedBox(
-        constraints: BoxConstraints(
-            maxWidth: MediaQuery.sizeOf(context).width.clamp(0.0, 620.0)),
-        child: LayoutBuilder(builder: (context, bounds) {
-          final top = MediaQuery.paddingOf(context).top;
-          final scale = PlayerLayoutScale.forViewport(
-              bounds.maxWidth, bounds.maxHeight - top);
-          final compact = scale.compact;
-          final artHeight = scale.posterHeight(archive: episode != null);
-          final transport = TransportCluster(
-            viewState: state,
-            scale: scale,
-            onPrimaryPressed:
-                !state.hasContent && liveUrl == null ? null : _handlePlayButton,
-            onSkipBack: () => player.skipBackward(const Duration(seconds: 10)),
-            onSkipForward: () =>
-                player.skipForward(const Duration(seconds: 10)),
-          );
-          return SingleChildScrollView(
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _poster(state, episode, artHeight, top),
-                  SafeArea(
-                      top: false,
-                      child: Padding(
-                        padding:
-                            EdgeInsets.fromLTRB(20, compact ? 4 : 12, 20, 16),
-                        child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              if (player.hasError)
-                                _PlaybackErrorBanner(
-                                    message: player.error ??
-                                        'Playback stopped. Try again.'),
-                              TrackMetaBlock(
-                                title: state.title,
-                                subtitle: subtitle,
-                                detail: _detail(context, state),
-                                transport: episode == null ? transport : null,
-                                onSubtitleTap:
-                                    episode != null && widget.onOpenShow != null
+            constraints: BoxConstraints(
+                maxWidth: MediaQuery.sizeOf(context).width.clamp(0.0, 620.0)),
+            child: LayoutBuilder(builder: (context, bounds) {
+              final top = MediaQuery.paddingOf(context).top;
+              final scale = PlayerLayoutScale.forViewport(
+                  bounds.maxWidth, bounds.maxHeight - top);
+              final compact = scale.compact;
+              final artHeight = scale.posterHeight(archive: episode != null);
+              final transport = TransportCluster(
+                viewState: state,
+                scale: scale,
+                onPrimaryPressed: !state.hasContent && liveUrl == null
+                    ? null
+                    : _handlePlayButton,
+                onSkipBack: () =>
+                    player.skipBackward(const Duration(seconds: 10)),
+                onSkipForward: () =>
+                    player.skipForward(const Duration(seconds: 10)),
+              );
+              return SingleChildScrollView(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _poster(state, episode, artHeight, top),
+                      SafeArea(
+                          top: false,
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(
+                                20, compact ? 4 : 12, 20, 16),
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (player.hasError)
+                                    _PlaybackErrorBanner(
+                                        message: player.error ??
+                                            'Playback stopped. Try again.'),
+                                  TrackMetaBlock(
+                                    title: state.title,
+                                    subtitle: subtitle,
+                                    detail: _detail(context, state),
+                                    transport:
+                                        episode == null ? transport : null,
+                                    onSubtitleTap: episode != null &&
+                                            widget.onOpenShow != null
                                         ? () => widget.onOpenShow!(episode)
                                         : null,
-                              ),
-                              if (episode != null) ...[
-                                TimelineProgressRow(
-                                    viewState: state,
-                                    scale: scale,
-                                    onSeek: player.seek),
-                                Center(
-                                    child: FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        child: transport)),
-                              ],
-                              SizedBox(height: compact ? 10 : 20),
-                              _actions(episode),
-                              if (player.hasSleepTimer)
-                                Align(
-                                    alignment: Alignment.centerRight,
-                                    child: _buildSleepTimerButton(context)),
-                              if (episode == null && widget.schedule.isNotEmpty)
-                                UpcomingBroadcast(
-                                    schedule: widget.schedule,
-                                    archiveShows:
-                                        widget.showIndex?.value.shows.values ??
+                                  ),
+                                  if (episode != null) ...[
+                                    TimelineProgressRow(
+                                        viewState: state,
+                                        scale: scale,
+                                        onSeek: player.seek),
+                                    Center(
+                                        child: FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            child: transport)),
+                                  ],
+                                  SizedBox(height: compact ? 10 : 20),
+                                  _actions(episode),
+                                  if (player.hasSleepTimer)
+                                    Align(
+                                        alignment: Alignment.centerRight,
+                                        child: _buildSleepTimerButton(context)),
+                                  if (episode == null &&
+                                      widget.schedule.isNotEmpty)
+                                    UpcomingBroadcast(
+                                        schedule: widget.schedule,
+                                        archiveShows: widget.showIndex?.value
+                                                .shows.values ??
                                             widget.archiveShows,
-                                    onTap: () =>
-                                        widget.openBroadcastSchedule(context)),
-                              if (PlatformUtils.supportsVolumeControl) ...[
-                                const SizedBox(height: 12),
-                                VolumeControl(playerService: player),
-                              ],
-                            ]),
-                      )),
-                ]),
-          );
-        }),
-      )),
+                                        onTap: () => widget
+                                            .openBroadcastSchedule(context)),
+                                  if (PlatformUtils.supportsVolumeControl) ...[
+                                    const SizedBox(height: 12),
+                                    VolumeControl(playerService: player),
+                                  ],
+                                ]),
+                          )),
+                    ]),
+              );
+            }),
+          )),
     );
   }
 }

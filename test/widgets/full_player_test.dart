@@ -5,6 +5,7 @@ import 'package:bassdrive_radio/screens/listening_stats_screen.dart';
 import 'package:bassdrive_radio/services/audio_player_service.dart';
 import 'package:bassdrive_radio/services/download_service.dart';
 import 'package:bassdrive_radio/services/storage_service.dart';
+import 'package:bassdrive_radio/ui/player/player_hero_cover.dart';
 import 'package:bassdrive_radio/ui/player/timeline_progress_row.dart';
 import 'package:bassdrive_radio/ui/player/volume_control.dart';
 import 'package:bassdrive_radio/ui/theme/app_theme_tokens.dart';
@@ -37,6 +38,38 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     await StorageService().initialize();
+  });
+
+  testWidgets('Radio artwork reaches the top and the header clears the notch',
+      (tester) async {
+    tester.view.physicalSize = const Size(1206, 2622);
+    tester.view.devicePixelRatio = 3;
+    tester.view.padding = const FakeViewPadding(top: 186, bottom: 102);
+    addTearDown(tester.view.reset);
+
+    for (final state in [
+      PlayerState.idle,
+      PlayerState.playing,
+      PlayerState.paused
+    ]) {
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: FullPlayer(
+          playerService: _FakeAudioPlayerService(
+              isLive: state != PlayerState.idle, state: state),
+          storageService: StorageService(),
+          liveStreamUrl: 'https://example.com/live',
+        ),
+      ));
+      expect(tester.getTopLeft(find.byType(PlayerHeroCover)).dy, 0);
+      final menu = tester.getRect(find.byTooltip('Player options'));
+      expect(menu.top, inInclusiveRange(62, 68));
+      expect(tester.getCenter(find.text('BASSDRIVE')).dy,
+          closeTo(menu.center.dy, 1));
+      expect(find.text('Ready'), findsNothing);
+      expect(find.text('On air'), findsNothing);
+      expect(find.text('Paused'), findsNothing);
+    }
   });
 
   testWidgets(

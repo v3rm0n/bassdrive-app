@@ -15,21 +15,6 @@ void main() {
     expect(desktop.posterHeight(archive: false), 440);
   });
 
-  testWidgets('LiveBadge renders ready state when idle', (tester) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.darkTheme,
-        home: const Scaffold(
-          body: Center(
-            child: LiveBadge(isPlaying: false, isReadyState: true),
-          ),
-        ),
-      ),
-    );
-
-    expect(find.text('Ready'), findsOneWidget);
-  });
-
   testWidgets('TimelineProgressRow hides for live playback', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

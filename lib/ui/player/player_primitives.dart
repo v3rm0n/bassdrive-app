@@ -1,4 +1,3 @@
-export 'live_badge.dart';
 export 'player_hero_cover.dart';
 export 'player_layout_scale.dart';
 export 'player_view_state.dart';
