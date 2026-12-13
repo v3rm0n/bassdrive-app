@@ -310,15 +310,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Mise
-        uses: jdx/mise-action@v2
-
-      - name: Get Flutter version from Mise
+      - name: Read pinned Flutter version
         id: flutter-version
-        shell: pwsh
+        shell: bash
         run: |
-          $FLUTTER_VERSION = (mise list flutter --json | ConvertFrom-Json)[0].version
-          "version=$FLUTTER_VERSION" >> $env:GITHUB_OUTPUT
+          python -c 'import tomllib; print("version=" + tomllib.load(open("mise.toml", "rb"))["tools"]["flutter"]["version"])' >> "$GITHUB_OUTPUT"
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
