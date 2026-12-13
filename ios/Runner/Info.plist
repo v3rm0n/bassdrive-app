@@ -36,11 +36,15 @@
 		<dict>
 			<key>UIWindowSceneSessionRoleApplication</key>
 			<array><dict>
+				<key>UISceneConfigurationName</key>
+				<string>$(PRODUCT_BUNDLE_IDENTIFIER).phone</string>
 				<key>UISceneDelegateClassName</key>
 				<string>$(PRODUCT_MODULE_NAME).PhoneSceneDelegate</string>
 			</dict></array>
 			<key>CPTemplateApplicationSceneSessionRoleApplication</key>
 			<array><dict>
+				<key>UISceneConfigurationName</key>
+				<string>$(PRODUCT_BUNDLE_IDENTIFIER).carplay</string>
 				<key>UISceneClassName</key>
 				<string>CPTemplateApplicationScene</string>
 				<key>UISceneDelegateClassName</key>

@@ -74,9 +74,11 @@ flutter pub get
 
 ### Running the App
 
+On a physical iPhone, launch debug builds through Xcode or `flutter run`. For an app you can reopen from the Home Screen, run `flutter devices`, then `flutter run --release -d <device-id>` with your iPhone's ID. You can install over a debug build signed by the same team without deleting the app.
+
 ```bash
-# iOS
-flutter run -d ios
+# iOS development
+flutter run -d <device-id>
 
 # Android
 flutter run -d android
