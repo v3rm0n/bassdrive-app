@@ -1,4 +1,5 @@
 import 'archive_day.dart';
+import 'broadcast_schedule.dart';
 import 'episode.dart';
 import 'show.dart';
 
@@ -7,6 +8,8 @@ class ShowIndex {
   final shows = <String, Show>{};
   final days = <String, Set<String>>{};
   final episodes = <String, Episode>{};
+
+  late final scheduleShows = ScheduleShowIndex(shows.values);
 
   // Computed only when the cross-day feed is opened.
   late final List<Episode> latest = episodes.values.toList()

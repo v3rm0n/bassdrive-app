@@ -58,6 +58,28 @@ void main() {
   });
   tearDown(() => service.dispose());
 
+  test('live clock ticks stay quiet while metadata and archive progress update',
+      () async {
+    await service.playLiveStream('https://example.com/live');
+    var changes = 0;
+    service.addListener(() => changes++);
+
+    for (var i = 1; i <= 60; i++) {
+      backend.positions.add(Duration(milliseconds: i * 16));
+    }
+    expect(service.position, const Duration(milliseconds: 960));
+    expect(changes, 0);
+
+    backend.emitIcy('Live show');
+    expect(changes, 1);
+    downloads.local.complete(null);
+    await service.playEpisode(episode);
+    changes = 0;
+    backend.positions.add(const Duration(seconds: 4));
+    expect(service.position, const Duration(seconds: 4));
+    expect(changes, 1);
+  });
+
   test(
       'car browser selects live and resumes an offline favourite on the same player',
       () async {
@@ -1110,6 +1132,7 @@ void main() {
 
 class _AudioBackend extends Fake implements audio.AudioPlayer {
   final events = StreamController<audio.PlayerState>.broadcast(sync: true);
+  final positions = StreamController<Duration>.broadcast(sync: true);
   final _icyEvents = StreamController<audio.IcyMetadata?>.broadcast(sync: true);
   final _errors = StreamController<audio.PlayerException>.broadcast(sync: true);
   final playback = Completer<void>();
@@ -1153,7 +1176,7 @@ class _AudioBackend extends Fake implements audio.AudioPlayer {
   }
 
   @override
-  Stream<Duration> get positionStream => const Stream.empty();
+  Stream<Duration> get positionStream => positions.stream;
   @override
   Stream<Duration?> get durationStream => const Stream.empty();
   @override
@@ -1228,6 +1251,7 @@ class _AudioBackend extends Fake implements audio.AudioPlayer {
   Future<void> dispose() async {
     playback.complete();
     await events.close();
+    await positions.close();
     await _icyEvents.close();
     await _errors.close();
   }

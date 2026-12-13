@@ -13,6 +13,7 @@ import '../ui/theme/app_theme_tokens.dart';
 import '../widgets/action_strip.dart';
 import '../widgets/archive_retry.dart';
 import '../widgets/episode_list_item.dart';
+import '../widgets/listenable_selector.dart';
 import '../widgets/show_list_item.dart';
 import 'show_detail_screen.dart';
 
@@ -529,12 +530,18 @@ class _ArchiveScreenState extends State<ArchiveScreen>
   /// changes immediately without navigating away from the selected tab.
   Widget _playButton(Episode episode, Show show, {bool latest = false}) {
     final player = widget.playerService;
-    return ListenableBuilder(
+    return ListenableSelector(
       listenable: player,
-      builder: (context, _) {
+      select: () {
         final current = player.currentEpisode?.id == episode.id;
-        final busy = current && player.isLoading;
-        final playing = current && player.isPlaying && !player.hasError;
+        return (
+          current: current,
+          busy: current && player.isLoading,
+          playing: current && player.isPlaying && !player.hasError,
+        );
+      },
+      builder: (context, state) {
+        final (:current, :busy, :playing) = state;
         final label = latest
             ? 'latest from ${show.name}'
             : '${episode.title} ${episode.dateLabel ?? ''}'.trim();

@@ -141,6 +141,9 @@ class AudioPlayerService extends ChangeNotifier {
     _subscriptions.add(_player.positionStream.listen((position) {
       if (_changingSource || _isEpisodeRestored) return;
       _position = position;
+      // Streams without a duration can tick every 16 ms. There is no live
+      // timeline, and listening time and system controls have their own clocks.
+      if (_isLive) return;
       if (_webPositionTimer != null) {
         _webPositionAnchor = position;
         _webPositionAnchorTime = _now();

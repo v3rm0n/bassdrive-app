@@ -1019,6 +1019,33 @@ void main() {
     expect(cached.archive.keys, ['Friday']);
   });
 
+  testWidgets('dismissing Schedule during its entrance skips the archive load',
+      (tester) async {
+    final api = _ControlledApi();
+    final start = DateTime.now().add(const Duration(hours: 1));
+    api.manifest.complete(ApiResponse(
+      live: 'https://example.com/live',
+      archive: const {},
+      archiveDayUrls: const {'Friday': 'https://example.com/friday'},
+      schedule: [
+        ScheduledShow(
+            name: 'Radio show',
+            start: start,
+            end: start.add(const Duration(hours: 1))),
+      ],
+    ));
+    await tester.pumpWidget(_archiveTestApp(api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Broadcast schedule'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Broadcast schedule'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Broadcast schedule'), findsNothing);
+    expect(api.days, isEmpty);
+  });
+
   testWidgets('cold schedule resolves followed shows as archive days arrive',
       (tester) async {
     const name = 'Miles Ahead Radio - Will Miles';
@@ -1045,13 +1072,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.days, isEmpty);
     await tester.tap(find.byTooltip('Broadcast schedule'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Miles Ahead Radio'), findsWidgets);
+    expect(api.days, isEmpty);
     await tester.pumpAndSettle();
+    expect(api.days.keys, unorderedEquals(['Friday', 'Saturday', 'Sunday']));
     expect(find.text('FOLLOWING'), findsNothing);
+    final unmatched = tester.widget<Text>(find.text('Unmatched'));
+    final header = tester.widget<Text>(find.text('Broadcast schedule'));
     api.days['Sunday']!.single.completeError(Exception('offline'));
     api.days['Friday']!.single
         .complete(_archiveResponse({'Friday': name}).archive['Friday']!);
     await tester.pumpAndSettle();
     expect(find.text('FOLLOWING'), findsOneWidget);
+    expect(tester.widget(find.text('Unmatched')), same(unmatched));
+    expect(tester.widget(find.text('Broadcast schedule')), same(header));
     expect(find.byTooltip('Open show archive'), findsOneWidget);
     await tester.tap(find.byTooltip('Open show archive'));
     await tester.pumpAndSettle();
@@ -1095,6 +1131,11 @@ void main() {
     expect(player.lastShow, [newer, older]);
     expect(find.byType(ShowDetailScreen), findsNothing);
     expect(find.byType(MiniPlayer), findsOneWidget);
+    final control = find.ancestor(of: play, matching: find.byType(IconButton));
+    final button = tester.widget<IconButton>(control);
+    player.emitPosition(const Duration(seconds: 1));
+    await tester.pump();
+    expect(tester.widget(control), same(button));
     await tester.tap(play);
     await tester.pumpAndSettle();
     expect(player.playPauseCalls, 1);

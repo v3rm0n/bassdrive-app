@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
 import '../models/broadcast_schedule.dart';
 import '../models/scheduled_show.dart';
@@ -11,6 +12,7 @@ import '../ui/player/player_hero_cover.dart';
 import '../ui/theme/app_theme_tokens.dart';
 import '../utils/copy_link.dart';
 import 'action_strip.dart';
+import 'listenable_selector.dart';
 
 export '../models/broadcast_schedule.dart' show matchArchiveShow;
 
@@ -22,12 +24,14 @@ class UpcomingBroadcast extends StatefulWidget {
     super.key,
     required this.schedule,
     this.archiveShows = const [],
+    this.showIndex,
     this.onTap,
     this.clock = DateTime.now,
   });
 
   final List<ScheduledShow> schedule;
   final Iterable<Show> archiveShows;
+  final ShowIndex? showIndex;
   final VoidCallback? onTap;
   final DateTime Function() clock;
 
@@ -68,6 +72,9 @@ class _UpcomingBroadcastState extends State<UpcomingBroadcast> {
 
     final isFallbackOnAir = schedule.onAirFallback;
     final primary = schedule.readout.first;
+    final match = widget.showIndex == null
+        ? matchArchiveShow(primary, widget.archiveShows)
+        : widget.showIndex!.scheduleShows.match(primary);
     final sharedSlotCount = schedule.readout.length;
     _scheduleNextTick(now, schedule.boundary);
 
@@ -109,8 +116,7 @@ class _UpcomingBroadcastState extends State<UpcomingBroadcast> {
             const SizedBox(height: 12),
             Row(children: [
               PlayerHeroCover(
-                name: matchArchiveShow(primary, widget.archiveShows)?.name ??
-                    primary.name,
+                name: match?.name ?? primary.name,
                 size: 48,
               ),
               const SizedBox(width: 12),
@@ -135,6 +141,8 @@ class _UpcomingBroadcastState extends State<UpcomingBroadcast> {
   }
 }
 
+const _entranceCurve = Easing.legacyDecelerate;
+
 /// Opens the studio-styled Bassdrive broadcast schedule bottom sheet.
 Future<void> showBroadcastSchedule(
   BuildContext context,
@@ -143,40 +151,36 @@ Future<void> showBroadcastSchedule(
   ValueNotifier<ShowIndex>? showIndex,
   StorageService? storage,
   Set<String> followedShowIds = const {},
+  VoidCallback? onOpened,
   void Function(Show show)? onOpenShow,
   VoidCallback? onTuneLive,
   DateTime Function() clock = DateTime.now,
 }) {
+  final archiveChanges =
+      Listenable.merge([showIndex, storage?.followedShowsListenable]);
+  late final fallback = ScheduleShowIndex(archiveShows);
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
+    sheetAnimationStyle: const AnimationStyle(curve: _entranceCurve),
     backgroundColor: AppColors.surface,
     constraints: const BoxConstraints(maxWidth: 680),
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadii.xl)),
     ),
-    builder: (context) => ListenableBuilder(
-      listenable: Listenable.merge([
-        showIndex,
-        storage?.followedShowsListenable,
-      ]),
-      builder: (context, _) {
-        final shows = showIndex?.value.shows.values ?? archiveShows;
-        return _BroadcastScheduleSheet(
-          schedule: schedule,
-          archiveShows: shows.toList(growable: false),
-          followedShowIds: {
-            ...followedShowIds,
-            for (final show in shows)
-              if (storage?.isShowFollowedSync(show.id) == true) show.id,
-          },
-          onOpenShow: onOpenShow,
-          onTuneLive: onTuneLive,
-          clock: clock,
-        );
-      },
+    builder: (context) => _BroadcastScheduleSheet(
+      schedule: schedule,
+      onOpened: onOpened,
+      archiveChanges: archiveChanges,
+      match: (slot) => (showIndex?.value.scheduleShows ?? fallback).match(slot),
+      isFollowed: (id) =>
+          followedShowIds.contains(id) ||
+          storage?.isShowFollowedSync(id) == true,
+      onOpenShow: onOpenShow,
+      onTuneLive: onTuneLive,
+      clock: clock,
     ),
   );
 }
@@ -184,16 +188,20 @@ Future<void> showBroadcastSchedule(
 class _BroadcastScheduleSheet extends StatefulWidget {
   const _BroadcastScheduleSheet({
     required this.schedule,
-    required this.archiveShows,
-    required this.followedShowIds,
+    required this.onOpened,
+    required this.archiveChanges,
+    required this.match,
+    required this.isFollowed,
     required this.onOpenShow,
     required this.onTuneLive,
     required this.clock,
   });
 
   final List<ScheduledShow> schedule;
-  final List<Show> archiveShows;
-  final Set<String> followedShowIds;
+  final VoidCallback? onOpened;
+  final Listenable archiveChanges;
+  final Show? Function(ScheduledShow) match;
+  final bool Function(String) isFollowed;
   final void Function(Show show)? onOpenShow;
   final VoidCallback? onTuneLive;
   final DateTime Function() clock;
@@ -204,41 +212,125 @@ class _BroadcastScheduleSheet extends StatefulWidget {
 }
 
 class _BroadcastScheduleSheetState extends State<_BroadcastScheduleSheet> {
-  late DateTime? _selectedDay;
+  late BroadcastSchedule _schedule;
+  DateTime? _selectedDay;
   Timer? _tickTimer;
+  Animation<double>? _entrance;
+  bool _entered = false;
 
   @override
   void initState() {
     super.initState();
-    final now = widget.clock();
-    final schedule = BroadcastSchedule(widget.schedule, now);
-    _selectedDay = schedule.initialDay;
-
-    if (schedule.days.isNotEmpty) {
+    _schedule = BroadcastSchedule(widget.schedule, widget.clock());
+    _selectedDay = _schedule.initialDay;
+    if (_schedule.days.isNotEmpty) {
       _tickTimer = Timer.periodic(
         const Duration(seconds: 30),
-        (_) {
-          if (mounted) setState(() {});
-        },
+        (_) => _refreshSchedule(),
       );
     }
   }
 
+  void _refreshSchedule([DateTime? day]) {
+    setState(() {
+      _schedule = BroadcastSchedule(widget.schedule, widget.clock());
+      if (day != null) _selectedDay = day;
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_entrance != null) return;
+    final animation = _entrance = ModalRoute.of(context)!.animation!;
+    animation.addStatusListener(_onStatus);
+    _onStatus(animation.status);
+  }
+
+  // The schedule is ready to display. Let the sheet finish sliding in before
+  // fetching and indexing missing archive days on the browser's main thread.
+  void _onStatus(AnimationStatus status) {
+    if (!status.isCompleted) return;
+    _entered = true;
+    _entrance!.removeStatusListener(_onStatus);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && ModalRoute.isCurrentOf(context) == true) {
+        widget.onOpened?.call();
+      }
+    });
+  }
+
+  // The header enters first. Giving the list the same visible fraction as
+  // the whole sheet keeps it slightly ahead of the bottom edge of the screen.
+  // Keep the full viewport once open, including during drags and dismissal.
+  Widget _revealList(Widget list) {
+    final animation = _entrance!;
+    return AnimatedBuilder(
+      animation: animation,
+      child: list,
+      builder: (context, child) {
+        final fraction =
+            _entered ? 1.0 : _entranceCurve.transform(animation.value);
+        if (fraction == 0) return const SizedBox.shrink();
+        return Align(
+          alignment: Alignment.topCenter,
+          child: FractionallySizedBox(heightFactor: fraction, child: child),
+        );
+      },
+    );
+  }
+
   @override
   void dispose() {
+    _entrance?.removeStatusListener(_onStatus);
     _tickTimer?.cancel();
     super.dispose();
   }
 
+  Widget _row(ScheduledShow show, SlotPhase phase, DateTime now) {
+    return ListenableSelector(
+      listenable: widget.archiveChanges,
+      select: () {
+        final match = widget.match(show);
+        return (
+          name: match?.name,
+          followed: match != null && widget.isFollowed(match.id),
+        );
+      },
+      builder: (context, link) => _ScheduledShowRow(
+        show: show,
+        phase: phase,
+        now: now,
+        isFollowed: link.followed,
+        archiveName: link.name,
+        onOpenArchive: link.name != null && widget.onOpenShow != null
+            ? () {
+                // Other days can add recordings without changing this row.
+                final latest = widget.match(show);
+                if (latest == null) return;
+                Navigator.pop(context);
+                widget.onOpenShow!(latest);
+              }
+            : null,
+        onTuneLive: phase == SlotPhase.onAir && widget.onTuneLive != null
+            ? () {
+                Navigator.pop(context);
+                widget.onTuneLive!();
+              }
+            : null,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final now = widget.clock();
+    final schedule = _schedule;
+    final now = schedule.now;
     final localizations = MaterialLocalizations.of(context);
     final tzName = now.timeZoneName.trim();
     final showTz = tzName.isNotEmpty && tzName.length <= 6;
     final headerKicker = showTz ? 'LOCAL TIME ($tzName)' : 'LOCAL TIME';
 
-    final schedule = BroadcastSchedule(widget.schedule, now);
     final selectedDay = schedule.byDay.containsKey(_selectedDay)
         ? _selectedDay
         : schedule.initialDay;
@@ -299,7 +391,7 @@ class _BroadcastScheduleSheetState extends State<_BroadcastScheduleSheet> {
               selectedDay: selectedDay!,
               now: now,
               liveDay: liveDay,
-              onSelectDay: (day) => setState(() => _selectedDay = day),
+              onSelectDay: _refreshSchedule,
             ),
           if (selectedDay != null)
             _DaySectionBar(
@@ -307,14 +399,14 @@ class _BroadcastScheduleSheetState extends State<_BroadcastScheduleSheet> {
               now: now,
               showCount: dayShows.length,
               showJumpToLive: showJumpToLive,
-              onJumpToLive: liveDay == null
-                  ? null
-                  : () => setState(() => _selectedDay = liveDay),
+              onJumpToLive:
+                  liveDay == null ? null : () => _refreshSchedule(liveDay),
             ),
           Expanded(
             child: schedule.days.isEmpty
                 ? const _EmptyScheduleView()
-                : ListView.builder(
+                : _revealList(ListView.builder(
+                    scrollCacheExtent: const ScrollCacheExtent.viewport(.4),
                     padding: EdgeInsets.fromLTRB(
                       0,
                       AppSpacing.xs,
@@ -324,35 +416,9 @@ class _BroadcastScheduleSheetState extends State<_BroadcastScheduleSheet> {
                     itemCount: dayShows.length,
                     itemBuilder: (context, index) {
                       final show = dayShows[index];
-                      final phase = schedule.phaseFor(show);
-                      final matchedShow =
-                          matchArchiveShow(show, widget.archiveShows);
-                      final isFollowed = matchedShow != null &&
-                          widget.followedShowIds.contains(matchedShow.id);
-
-                      return _ScheduledShowRow(
-                        show: show,
-                        phase: phase,
-                        now: now,
-                        isFollowed: isFollowed,
-                        matchedArchiveShow: matchedShow,
-                        onOpenArchive:
-                            matchedShow != null && widget.onOpenShow != null
-                                ? () {
-                                    Navigator.pop(context);
-                                    widget.onOpenShow!(matchedShow);
-                                  }
-                                : null,
-                        onTuneLive: phase == SlotPhase.onAir &&
-                                widget.onTuneLive != null
-                            ? () {
-                                Navigator.pop(context);
-                                widget.onTuneLive!();
-                              }
-                            : null,
-                      );
+                      return _row(show, schedule.phaseFor(show), now);
                     },
-                  ),
+                  )),
           ),
         ],
       ),
@@ -424,10 +490,8 @@ class _DaySelectorStrip extends StatelessWidget {
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(minWidth: 64),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.sm,
-                        vertical: 7,
-                      ),
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
@@ -595,7 +659,7 @@ class _ScheduledShowRow extends StatelessWidget {
     required this.phase,
     required this.now,
     required this.isFollowed,
-    required this.matchedArchiveShow,
+    required this.archiveName,
     required this.onOpenArchive,
     required this.onTuneLive,
   });
@@ -604,7 +668,7 @@ class _ScheduledShowRow extends StatelessWidget {
   final SlotPhase phase;
   final DateTime now;
   final bool isFollowed;
-  final Show? matchedArchiveShow;
+  final String? archiveName;
   final VoidCallback? onOpenArchive;
   final VoidCallback? onTuneLive;
 
@@ -647,9 +711,31 @@ class _ScheduledShowRow extends StatelessWidget {
     final textScale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6);
     final timeColumnWidth = (use24Hour ? 54.0 : 72.0) * textScale;
 
-    final rowContent = IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    // Let the content determine the height in a single layout pass. Only the
+    // accent needs to stretch, so position it in the gap beside the time.
+    final barWidth = isFeatured ? 3.0 : 2.0;
+    final rowContent = Stack(children: [
+      PositionedDirectional(
+        start: timeColumnWidth + AppSpacing.xs,
+        width: barWidth,
+        top: 2,
+        bottom: 2,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: accentColor,
+            borderRadius: BorderRadius.circular(AppRadii.xs),
+            boxShadow: isOnAir
+                ? const [
+                    BoxShadow(
+                      color: AppColors.onAirGlow,
+                      blurRadius: 8,
+                    ),
+                  ]
+                : null,
+          ),
+        ),
+      ),
+      Row(
         children: [
           // Keep the artwork in the time column so titles retain their width.
           SizedBox(
@@ -658,7 +744,7 @@ class _ScheduledShowRow extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 PlayerHeroCover(
-                  name: matchedArchiveShow?.name ?? show.name,
+                  name: archiveName ?? show.name,
                   size: 48,
                 ),
                 const SizedBox(height: AppSpacing.xxs),
@@ -683,25 +769,7 @@ class _ScheduledShowRow extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(width: AppSpacing.xs),
-          // Status accent bar
-          Container(
-            width: isFeatured ? 3 : 2,
-            margin: const EdgeInsets.symmetric(vertical: 2),
-            decoration: BoxDecoration(
-              color: accentColor,
-              borderRadius: BorderRadius.circular(AppRadii.xs),
-              boxShadow: isOnAir
-                  ? const [
-                      BoxShadow(
-                        color: AppColors.onAirGlow,
-                        blurRadius: 8,
-                      ),
-                    ]
-                  : null,
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
+          SizedBox(width: AppSpacing.xs + barWidth + AppSpacing.sm),
           // Main show details
           Expanded(
             child: Column(
@@ -876,7 +944,7 @@ class _ScheduledShowRow extends StatelessWidget {
           ],
         ],
       ),
-    );
+    ]);
 
     if (isFeatured) {
       return Padding(

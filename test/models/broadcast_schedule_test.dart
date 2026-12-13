@@ -52,4 +52,19 @@ void main() {
         ]),
         isNull);
   });
+
+  test('schedule index preserves first match and ignores empty names', () {
+    final first = Show(name: 'The Ebb Flow with DJ', episodes: const []);
+    final exact = Show(name: 'Ebb & Flow', episodes: const []);
+    final index = ScheduleShowIndex([
+      first,
+      exact,
+      Show(name: '---', episodes: const []),
+    ]);
+    expect(index.match(slot(0, 1)), same(first));
+    expect(
+        index.match(
+            ScheduledShow(name: '?!', start: midnight, end: slot(0, 1).end)),
+        isNull);
+  });
 }

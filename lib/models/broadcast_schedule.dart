@@ -1,6 +1,27 @@
 import 'scheduled_show.dart';
 import 'show.dart';
 
+/// Index the two spellings accepted by [matchesShowName] once per archive.
+/// The first show in archive order wins, even if a later match is exact.
+class ScheduleShowIndex {
+  ScheduleShowIndex(Iterable<Show> shows) {
+    for (final show in shows) {
+      _add(show.name, show);
+      final title = _stripHostSuffix(show.name);
+      if (title != show.name) _add(title, show);
+    }
+  }
+
+  final _byName = <String, Show>{};
+
+  void _add(String name, Show show) {
+    final key = _normalizeShowName(name);
+    if (key.isNotEmpty) _byName.putIfAbsent(key, () => show);
+  }
+
+  Show? match(ScheduledShow slot) => _byName[_normalizeShowName(slot.name)];
+}
+
 /// Resolves a [ScheduledShow] to its matching archive [Show], if one exists.
 Show? matchArchiveShow(ScheduledShow scheduled, Iterable<Show> archiveShows) {
   return archiveShows
@@ -15,16 +36,18 @@ bool matchesShowName(String scheduled, String archive) {
           target == _normalizeShowName(_stripHostSuffix(archive)));
 }
 
+final _hostSeparator = RegExp(r'\s+(?:-|with)\s+', caseSensitive: false);
+final _punctuation = RegExp(r'[^a-z0-9]+');
+final _article = RegExp(r'^the\s+');
+
 String _stripHostSuffix(String name) {
-  final match =
-      RegExp(r'\s+(?:-|with)\s+', caseSensitive: false).firstMatch(name);
+  final match = _hostSeparator.firstMatch(name);
   return match == null ? name : name.substring(0, match.start);
 }
 
 String _normalizeShowName(String name) {
-  final collapsed =
-      name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
-  return collapsed.replaceFirst(RegExp(r'^the\s+'), '');
+  final collapsed = name.toLowerCase().replaceAll(_punctuation, ' ').trim();
+  return collapsed.replaceFirst(_article, '');
 }
 
 enum SlotPhase { aired, onAir, upNext, upcoming }

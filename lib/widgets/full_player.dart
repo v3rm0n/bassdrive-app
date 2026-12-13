@@ -76,11 +76,15 @@ class FullPlayer extends StatefulWidget {
     final canTuneLive =
         liveUrl != null && !(playerService.isLive && playerService.isPlaying);
     final closed = onScheduleClosed;
-    onScheduleOpened?.call();
+    var opened = false;
     try {
       await showBroadcastSchedule(
         context,
         schedule,
+        onOpened: () {
+          opened = true;
+          onScheduleOpened?.call();
+        },
         archiveShows: archiveShows,
         showIndex: showIndex,
         storage: storageService,
@@ -89,7 +93,7 @@ class FullPlayer extends StatefulWidget {
             canTuneLive ? () => playerService.playLiveStream(liveUrl) : null,
       );
     } finally {
-      closed?.call();
+      if (opened) closed?.call();
     }
   }
 
@@ -695,9 +699,8 @@ class _FullPlayerState extends State<FullPlayer> {
                                       widget.schedule.isNotEmpty)
                                     UpcomingBroadcast(
                                         schedule: widget.schedule,
-                                        archiveShows: widget.showIndex?.value
-                                                .shows.values ??
-                                            widget.archiveShows,
+                                        showIndex: widget.showIndex?.value,
+                                        archiveShows: widget.archiveShows,
                                         onTap: () => widget
                                             .openBroadcastSchedule(context)),
                                   if (PlatformUtils.supportsVolumeControl) ...[

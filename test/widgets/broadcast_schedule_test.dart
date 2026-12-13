@@ -1,5 +1,7 @@
+import 'package:bassdrive_radio/models/archive_day.dart';
 import 'package:bassdrive_radio/models/scheduled_show.dart';
 import 'package:bassdrive_radio/models/show.dart';
+import 'package:bassdrive_radio/models/show_index.dart';
 import 'package:bassdrive_radio/ui/player/player_hero_cover.dart';
 import 'package:bassdrive_radio/utils/theme.dart';
 import 'package:bassdrive_radio/widgets/broadcast_schedule.dart';
@@ -153,6 +155,56 @@ void main() {
   });
 
   group('showBroadcastSchedule', () {
+    testWidgets('builds rows as they enter and opens the latest archive match',
+        (tester) async {
+      final now = DateTime(2026, 12, 3, 10);
+      const name = 'Morning Warmup';
+      final schedule = [
+        for (var i = 0; i < 16; i++)
+          ScheduledShow(
+            name: i == 0 ? name : 'Session $i',
+            start: now.add(Duration(hours: i)),
+            end: now.add(Duration(hours: i + 1)),
+          ),
+      ];
+      ShowIndex archive() => ShowIndex({
+            'Thursday': ArchiveDay(day: 'Thursday', shows: [
+              Show(name: name, episodes: const []),
+            ]),
+          });
+      final index = ValueNotifier(archive());
+      addTearDown(index.dispose);
+      Show? opened;
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: const Scaffold(),
+      ));
+      final closed = showBroadcastSchedule(
+        tester.element(find.byType(Scaffold)),
+        schedule,
+        showIndex: index,
+        onOpenShow: (show) => opened = show,
+        clock: () => now,
+      );
+      await tester.pump();
+      expect(find.byType(PlayerHeroCover), findsNothing);
+      await tester.pump(const Duration(milliseconds: 50));
+      final entering = find.byType(PlayerHeroCover).evaluate().length;
+      expect(entering, greaterThan(0));
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayerHeroCover).evaluate().length,
+          greaterThan(entering));
+
+      final label = tester.widget<Text>(find.text(name));
+      index.value = archive();
+      await tester.pump();
+      expect(tester.widget(find.text(name)), same(label));
+      await tester.tap(find.text(name));
+      await tester.pumpAndSettle();
+      await closed;
+      expect(opened, same(index.value.shows[name]));
+    });
+
     testWidgets(
       'displays live progress, aired/up-next states, day tabs, and actions',
       (tester) async {
