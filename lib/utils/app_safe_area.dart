@@ -1,26 +1,22 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'web_safe_area_stub.dart'
     if (dart.library.js_interop) 'web_safe_area_web.dart' as impl;
 
-/// Merges browser-reported CSS safe-area insets (such as the iPhone Home
-/// Indicator and Dynamic Island in standalone PWA mode) into [data].
-///
-/// Uses `max` against existing [MediaQueryData.viewPadding] so Flutter web
-/// releases that populate `FlutterView.viewPadding` natively will never
-/// double-pad, and subtracts [MediaQueryData.viewInsets] so soft keyboards
-/// continue to collapse bottom safe-area padding cleanly.
-MediaQueryData mergeWebSafeArea(MediaQueryData data, EdgeInsets webInsets) {
-  if (webInsets == EdgeInsets.zero) return data;
+/// Merge platform insets without double-counting native padding or covering
+/// space already occupied by the keyboard.
+MediaQueryData mergeAppSafeArea(MediaQueryData data, EdgeInsets extraInsets) {
+  if (extraInsets == EdgeInsets.zero) return data;
 
   final viewPadding = EdgeInsets.only(
-    top: math.max(data.viewPadding.top, webInsets.top),
-    right: math.max(data.viewPadding.right, webInsets.right),
-    bottom: math.max(data.viewPadding.bottom, webInsets.bottom),
-    left: math.max(data.viewPadding.left, webInsets.left),
+    top: math.max(data.viewPadding.top, extraInsets.top),
+    right: math.max(data.viewPadding.right, extraInsets.right),
+    bottom: math.max(data.viewPadding.bottom, extraInsets.bottom),
+    left: math.max(data.viewPadding.left, extraInsets.left),
   );
   final padding = EdgeInsets.only(
     top: math.max(0.0, viewPadding.top - data.viewInsets.top),
@@ -35,14 +31,10 @@ MediaQueryData mergeWebSafeArea(MediaQueryData data, EdgeInsets webInsets) {
   );
 }
 
-/// Injects CSS `env(safe-area-inset-*)` values into [MediaQuery] on web builds
-/// so [SafeArea] and [AppBar] avoid iOS standalone PWA system chrome (Dynamic
-/// Island / notch and Home Indicator).
-///
-/// On non-web platforms this widget is a transparent passthrough unless
-/// [insetsOverride] is supplied by a test.
-class WebSafeAreaMediaQuery extends StatefulWidget {
-  const WebSafeAreaMediaQuery({
+/// Exposes browser CSS safe areas and the transparent macOS title bar to
+/// SafeArea and AppBar while allowing backgrounds to fill the window.
+class AppSafeAreaMediaQuery extends StatefulWidget {
+  const AppSafeAreaMediaQuery({
     super.key,
     required this.child,
     @visibleForTesting this.insetsOverride,
@@ -52,10 +44,10 @@ class WebSafeAreaMediaQuery extends StatefulWidget {
   final ValueListenable<EdgeInsets>? insetsOverride;
 
   @override
-  State<WebSafeAreaMediaQuery> createState() => _WebSafeAreaMediaQueryState();
+  State<AppSafeAreaMediaQuery> createState() => _AppSafeAreaMediaQueryState();
 }
 
-class _WebSafeAreaMediaQueryState extends State<WebSafeAreaMediaQuery> {
+class _AppSafeAreaMediaQueryState extends State<AppSafeAreaMediaQuery> {
   EdgeInsets _insets = EdgeInsets.zero;
   VoidCallback? _unsubscribe;
 
@@ -66,7 +58,7 @@ class _WebSafeAreaMediaQueryState extends State<WebSafeAreaMediaQuery> {
   }
 
   @override
-  void didUpdateWidget(WebSafeAreaMediaQuery oldWidget) {
+  void didUpdateWidget(AppSafeAreaMediaQuery oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.insetsOverride != widget.insetsOverride) {
       _detachSource(oldWidget.insetsOverride);
@@ -87,9 +79,17 @@ class _WebSafeAreaMediaQueryState extends State<WebSafeAreaMediaQuery> {
       override.addListener(_onOverrideChanged);
       return;
     }
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.macOS) {
+      const channel = EventChannel('io.maido.bassdrive/titleBarInset');
+      final subscription = channel.receiveBroadcastStream().listen((height) {
+        _onInsetsChanged(EdgeInsets.only(top: height as double));
+      });
+      _unsubscribe = subscription.cancel;
+      return;
+    }
     if (!kIsWeb) return;
     _insets = impl.readWebSafeAreaInsets();
-    _unsubscribe = impl.subscribeWebSafeAreaChanges(_onWebInsetsChanged);
+    _unsubscribe = impl.subscribeWebSafeAreaChanges(_onInsetsChanged);
   }
 
   void _detachSource(ValueListenable<EdgeInsets>? override) {
@@ -99,24 +99,20 @@ class _WebSafeAreaMediaQueryState extends State<WebSafeAreaMediaQuery> {
   }
 
   void _onOverrideChanged() {
-    final next = widget.insetsOverride?.value ?? EdgeInsets.zero;
-    if (next == _insets || !mounted) return;
-    setState(() => _insets = next);
+    _onInsetsChanged(widget.insetsOverride?.value ?? EdgeInsets.zero);
   }
 
-  void _onWebInsetsChanged(EdgeInsets next) {
+  void _onInsetsChanged(EdgeInsets next) {
     if (next == _insets || !mounted) return;
     setState(() => _insets = next);
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_insets == EdgeInsets.zero) {
-      return widget.child;
-    }
+    // Keep the navigator mounted when the title bar disappears in full screen.
     final mediaQuery = MediaQuery.of(context);
     return MediaQuery(
-      data: mergeWebSafeArea(mediaQuery, _insets),
+      data: mergeAppSafeArea(mediaQuery, _insets),
       child: widget.child,
     );
   }

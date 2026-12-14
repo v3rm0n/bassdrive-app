@@ -27,7 +27,7 @@ class FullPlayer extends StatefulWidget {
   final DownloadService? downloadService;
   final String? liveStreamUrl;
   final String? nowPlaying;
-  final bool inSidebar;
+  final bool showWordmark;
   final List<ScheduledShow> schedule;
   final List<Show> archiveShows;
   final ValueNotifier<ShowIndex>? showIndex;
@@ -43,7 +43,7 @@ class FullPlayer extends StatefulWidget {
     required this.liveStreamUrl,
     this.downloadService,
     this.nowPlaying,
-    this.inSidebar = false,
+    this.showWordmark = true,
     this.schedule = const [],
     this.archiveShows = const [],
     this.showIndex,
@@ -577,7 +577,7 @@ class _FullPlayerState extends State<FullPlayer> {
                   child: Text('FROM ARCHIVE',
                       style:
                           AppTypography.kicker(color: AppColors.textPrimary)))
-            else if (!widget.inSidebar)
+            else if (widget.showWordmark)
               Expanded(
                   child: ShortwaveWordmark(
                       isPlaying: state.isPlaying,
@@ -592,7 +592,7 @@ class _FullPlayerState extends State<FullPlayer> {
               )
             else if (player.isReconnecting)
               const Flexible(child: Text('Reconnecting…')),
-            if (widget.inSidebar && episode == null) const Spacer(),
+            if (!widget.showWordmark && episode == null) const Spacer(),
             _menu(
                 archive: episode != null, link: episode?.streamUrl ?? liveUrl),
           ]),
