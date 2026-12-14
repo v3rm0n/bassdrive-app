@@ -47,10 +47,13 @@ class AdaptiveNavigation extends StatelessWidget {
     this.isLiveAudio = false,
   });
 
+  static bool showsSidebar(BuildContext context) =>
+      (PlatformUtils.isDesktop || PlatformUtils.isWeb) &&
+      MediaQuery.sizeOf(context).width >= 720;
+
   @override
   Widget build(BuildContext context) {
-    final desktop = (PlatformUtils.isDesktop || PlatformUtils.isWeb) &&
-        MediaQuery.sizeOf(context).width >= 720;
+    final desktop = showsSidebar(context);
     final chrome = Theme.of(context).extension<NavigationChromeTheme>() ??
         NavigationChromeTheme.standard();
     if (!desktop) {

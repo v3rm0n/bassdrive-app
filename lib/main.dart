@@ -28,7 +28,7 @@ import 'services/sync/app_sync_service.dart';
 import 'ui/theme/app_theme_tokens.dart';
 import 'utils/platform_utils.dart';
 import 'utils/theme.dart';
-import 'utils/web_safe_area.dart';
+import 'utils/app_safe_area.dart';
 import 'widgets/action_strip.dart';
 import 'widgets/adaptive_navigation.dart';
 import 'widgets/full_player.dart';
@@ -106,7 +106,7 @@ class BassdriveApp extends StatelessWidget {
       themeMode: ThemeMode.dark,
       theme: AppTheme.darkTheme,
       darkTheme: AppTheme.darkTheme,
-      builder: (context, child) => WebSafeAreaMediaQuery(
+      builder: (context, child) => AppSafeAreaMediaQuery(
         child: child ?? const SizedBox.shrink(),
       ),
       home: HomeScreen(playerService: playerService, archive: archive),
@@ -554,15 +554,16 @@ class _HomeScreenState extends State<HomeScreen> {
     final data = _apiResponse;
     final hasActiveAudio =
         _playerService.isLive || _playerService.currentEpisode != null;
+    final showsSidebar = AdaptiveNavigation.showsSidebar(context);
     final split = _currentIndex != 0 &&
         (data != null || hasActiveAudio) &&
-        (PlatformUtils.isDesktop || PlatformUtils.isWeb) &&
+        showsSidebar &&
         MediaQuery.sizeOf(context).width >= 1100;
     final showMiniPlayer = !split && hasActiveAudio && _currentIndex != 0;
     final downloadsSupported = DownloadService.isSupported;
 
     final player = FullPlayer(
-      inSidebar: split,
+      showWordmark: !showsSidebar,
       playerService: _playerService,
       liveStreamUrl: data?.live,
       schedule: data?.schedule ?? const [],

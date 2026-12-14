@@ -14,9 +14,10 @@ import 'package:bassdrive_radio/services/audio_player_service.dart';
 import 'package:bassdrive_radio/services/download_service.dart';
 import 'package:bassdrive_radio/services/storage_service.dart';
 import 'package:bassdrive_radio/services/sync/sync_record.dart';
+import 'package:bassdrive_radio/ui/player/shortwave_wordmark.dart';
 import 'package:bassdrive_radio/utils/platform_utils.dart';
 import 'package:bassdrive_radio/utils/theme.dart';
-import 'package:bassdrive_radio/utils/web_safe_area.dart';
+import 'package:bassdrive_radio/utils/app_safe_area.dart';
 import 'package:bassdrive_radio/widgets/adaptive_navigation.dart';
 import 'package:bassdrive_radio/widgets/episode_list_item.dart';
 import 'package:bassdrive_radio/widgets/mini_player.dart';
@@ -1186,6 +1187,29 @@ void main() {
     expect(api.dayFetchCalls, ['Monday', 'Friday', 'Friday']);
   });
 
+  testWidgets('Radio shows one wordmark as the sidebar appears and disappears',
+      (tester) async {
+    PlatformUtils.debugIsDesktopOverride = true;
+    addTearDown(() => PlatformUtils.debugIsDesktopOverride = null);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(720, 800);
+    addTearDown(tester.view.reset);
+    final data = _archiveResponse({'Monday': 'Night shift'});
+    await tester.pumpWidget(_archiveTestApp(_RefreshApiService(data, data)));
+    await tester.pumpAndSettle();
+
+    final logo = find.byType(ShortwaveWordmark);
+    final playerLogo =
+        find.descendant(of: find.byType(FullPlayer), matching: logo);
+    expect(logo, findsOneWidget);
+    expect(playerLogo, findsNothing);
+
+    tester.view.physicalSize = const Size(719, 800);
+    await tester.pumpAndSettle();
+    expect(logo, findsOneWidget);
+    expect(playerLogo, findsOneWidget);
+  });
+
   testWidgets(
       'wide Archive shows a single full player and collapses back to the mini player',
       (tester) async {
@@ -1740,14 +1764,36 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test('mergeWebSafeArea avoids double padding and respects keyboard insets',
+  testWidgets(
+      'title bar inset moves controls and preserves state in full screen',
+      (tester) async {
+    final inset = ValueNotifier(EdgeInsets.zero);
+    addTearDown(inset.dispose);
+    await tester.pumpWidget(MaterialApp(
+      builder: (context, child) => AppSafeAreaMediaQuery(
+        insetsOverride: inset,
+        child: child!,
+      ),
+      home: const Scaffold(body: SafeArea(child: TextField())),
+    ));
+    final field = find.byType(TextField);
+    final state = tester.state(field);
+    for (final height in [32.0, 0.0]) {
+      inset.value = EdgeInsets.only(top: height);
+      await tester.pump();
+      expect(tester.getTopLeft(field).dy, height);
+      expect(tester.state(field), same(state));
+    }
+  });
+
+  test('mergeAppSafeArea avoids double padding and respects keyboard insets',
       () {
     const base = MediaQueryData(
       size: Size(393, 852),
       viewPadding: EdgeInsets.only(top: 20),
       padding: EdgeInsets.only(top: 20),
     );
-    final merged = mergeWebSafeArea(
+    final merged = mergeAppSafeArea(
       base,
       const EdgeInsets.only(top: 59, bottom: 34),
     );
@@ -1756,7 +1802,7 @@ void main() {
 
     // When a native/future Flutter web view already provides the same insets,
     // merging must not double-pad.
-    final alreadyPadded = mergeWebSafeArea(
+    final alreadyPadded = mergeAppSafeArea(
       merged,
       const EdgeInsets.only(top: 59, bottom: 34),
     );
@@ -1768,7 +1814,7 @@ void main() {
 
     // When the soft keyboard is visible, bottom padding collapses to zero
     // while viewPadding preserves the hardware inset.
-    final withKeyboard = mergeWebSafeArea(
+    final withKeyboard = mergeAppSafeArea(
       base.copyWith(viewInsets: const EdgeInsets.only(bottom: 300)),
       const EdgeInsets.only(top: 59, bottom: 34),
     );
@@ -1780,7 +1826,7 @@ void main() {
   });
 
   testWidgets(
-      'WebSafeAreaMediaQuery lifts mobile bottom nav above iOS home indicator',
+      'AppSafeAreaMediaQuery lifts mobile bottom nav above iOS home indicator',
       (tester) async {
     PlatformUtils.debugIsDesktopOverride = false;
     addTearDown(() => PlatformUtils.debugIsDesktopOverride = null);
@@ -1825,7 +1871,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.darkTheme,
-        builder: (context, child) => WebSafeAreaMediaQuery(
+        builder: (context, child) => AppSafeAreaMediaQuery(
           insetsOverride: insets,
           child: child ?? const SizedBox.shrink(),
         ),
