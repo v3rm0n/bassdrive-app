@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 
 import '../models/archive_day.dart';
@@ -70,6 +71,7 @@ class _ArchiveScreenState extends State<ArchiveScreen>
   late Future<List<ListeningProgress>> _recentProgress;
   late ShowIndex _index;
   final TextEditingController _searchController = TextEditingController();
+  String? _selectedShowId;
   String _searchQuery = '';
   bool _isSearching = false;
   bool _searchOpen = false;
@@ -205,7 +207,12 @@ class _ArchiveScreenState extends State<ArchiveScreen>
   }
 
   void _refreshFollowedShows() {
-    setState(() {});
+    setState(() {
+      final id = _selectedShowId;
+      if (id != null && !widget.storageService.isShowFollowedSync(id)) {
+        _selectedShowId = null;
+      }
+    });
     if (_tabController.index == 0 && !_isSearching) _requestActiveTabData();
   }
 
@@ -528,7 +535,8 @@ class _ArchiveScreenState extends State<ArchiveScreen>
 
   /// Keep the browser open. The mini player (or desktop player) reflects
   /// changes immediately without navigating away from the selected tab.
-  Widget _playButton(Episode episode, Show show, {bool latest = false}) {
+  Widget _playButton(Episode episode, Show show,
+      {bool latest = false, bool filled = false}) {
     final player = widget.playerService;
     return ListenableSelector(
       listenable: player,
@@ -568,12 +576,20 @@ class _ArchiveScreenState extends State<ArchiveScreen>
                       content:
                           Text('Could not play this episode. Try again.')));
                 },
+          style: filled
+              ? IconButton.styleFrom(
+                  backgroundColor: AppColors.signal,
+                  foregroundColor: AppColors.onSignal,
+                  minimumSize: const Size.square(36),
+                  padding: const EdgeInsets.all(5))
+              : null,
           icon: busy
               ? const SizedBox.square(
                   dimension: 18,
                   child: CircularProgressIndicator(strokeWidth: 2))
               : Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                  color: AppColors.signal, size: 28),
+                  color: filled ? AppColors.onSignal : AppColors.signal,
+                  size: 28),
         );
       },
     );
@@ -626,7 +642,9 @@ class _ArchiveScreenState extends State<ArchiveScreen>
     }
 
     final followedShows = shows.values.toList();
-    final latestEpisodes = episodes.values.toList()..sort(Episode.newestFirst);
+    final selected = shows[_selectedShowId];
+    final latestEpisodes = selected?.episodes ??
+        (episodes.values.toList()..sort(Episode.newestFirst));
     return Column(
       children: [
         if (_hasMissingDays) ArchiveRetry(onRetry: widget.onRequestAllDays),
@@ -641,31 +659,42 @@ class _ArchiveScreenState extends State<ArchiveScreen>
               itemCount: latestEpisodes.length + 2,
               itemBuilder: (context, index) {
                 if (index == 0) {
-                  return SizedBox(
-                    height: 32 + MediaQuery.textScalerOf(context).scale(20),
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      padding:
-                          const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                      itemCount: followedShows.length,
-                      separatorBuilder: (context, index) =>
-                          const SizedBox(width: AppSpacing.sm),
-                      itemBuilder: (context, index) {
-                        final show = followedShows[index];
-                        return Center(
-                          child: ActionChip(
-                            label: Text(show.name),
-                            onPressed: () => _openShow(show),
-                          ),
-                        );
-                      },
-                    ),
+                  return _FollowedShows(
+                    shows: followedShows,
+                    selected: selected,
+                    onSelect: (show) => setState(() =>
+                        _selectedShowId = show == selected ? null : show.id),
+                    onOpen: _openShow,
                   );
                 }
                 if (index == 1) {
-                  return _buildSectionHeader('LATEST FROM YOUR SHOWS');
+                  return selected == null
+                      ? _buildSectionHeader('LATEST FROM YOUR SHOWS')
+                      : Container(
+                          color: AppColors.surface,
+                          padding: const EdgeInsets.only(left: 16, right: 4),
+                          child: Row(children: [
+                            Expanded(
+                                child: Text(selected.name.toUpperCase(),
+                                    style: AppTypography.kicker(
+                                        color: AppColors.signal),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis)),
+                            TextButton.icon(
+                              onPressed: () =>
+                                  setState(() => _selectedShowId = null),
+                              icon: const Icon(Icons.close_rounded, size: 16),
+                              label: const Text('All shows'),
+                            ),
+                          ]),
+                        );
                 }
-                return _buildEpisodeRow(latestEpisodes[index - 2]);
+                final episode = latestEpisodes[index - 2];
+                final show = selected ?? shows[episode.show];
+                return _buildEpisodeRow(episode,
+                    playback: show == null
+                        ? null
+                        : _playButton(episode, show, filled: true));
               },
             ),
             loadAllDays: true,
@@ -767,7 +796,7 @@ class _ArchiveScreenState extends State<ArchiveScreen>
     );
   }
 
-  Widget _buildEpisodeRow(Episode episode) {
+  Widget _buildEpisodeRow(Episode episode, {Widget? playback}) {
     return EpisodeListItem(
       key: ValueKey(episode.id),
       episode: episode,
@@ -776,6 +805,7 @@ class _ArchiveScreenState extends State<ArchiveScreen>
       storageService: widget.storageService,
       onOpenPlayer: widget.onPlayEpisode,
       showShowName: true,
+      followingPlayback: playback,
     );
   }
 
@@ -874,5 +904,98 @@ class _ContinueListeningCard extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+class _FollowedShows extends StatelessWidget {
+  const _FollowedShows(
+      {required this.shows,
+      required this.selected,
+      required this.onSelect,
+      required this.onOpen});
+
+  final List<Show> shows;
+  final Show? selected;
+  final ValueChanged<Show> onSelect;
+  final ValueChanged<Show> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+          child: Text('FOLLOWED SHOWS',
+              style: AppTypography.kicker(color: AppColors.signal))),
+      SizedBox(
+        height: 150 + MediaQuery.textScalerOf(context).scale(22),
+        child: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(dragDevices: {
+            ...ScrollConfiguration.of(context).dragDevices,
+            PointerDeviceKind.mouse,
+          }),
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            itemCount: shows.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (context, index) {
+              final show = shows[index];
+              final active = selected == show;
+              return Semantics(
+                selected: active,
+                button: true,
+                label: show.name,
+                onLongPressHint: 'Open show details',
+                child: InkWell(
+                  key: ValueKey('filter-${show.id}'),
+                  onTap: () => onSelect(show),
+                  onLongPress: () => onOpen(show),
+                  borderRadius: BorderRadius.circular(10),
+                  child: SizedBox(
+                      width: 126,
+                      child: Column(children: [
+                        Stack(children: [
+                          Container(
+                              padding: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                      width: 2,
+                                      color: active
+                                          ? AppColors.signal
+                                          : Colors.transparent)),
+                              child:
+                                  PlayerHeroCover(name: show.name, size: 114)),
+                          if (active)
+                            const Positioned(
+                                right: 11,
+                                top: 11,
+                                child: CircleAvatar(
+                                    radius: 10,
+                                    backgroundColor: AppColors.signal,
+                                    child: Icon(Icons.check_rounded,
+                                        size: 16, color: AppColors.onSignal))),
+                        ]),
+                        const SizedBox(height: 6),
+                        ExcludeSemantics(
+                            child: Text(show.name.split(' - ').first,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .labelLarge
+                                    ?.copyWith(
+                                        fontSize: 13,
+                                        color: active
+                                            ? AppColors.signal
+                                            : AppColors.textPrimary))),
+                      ])),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    ]);
   }
 }

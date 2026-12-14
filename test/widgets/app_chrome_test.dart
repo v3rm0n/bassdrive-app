@@ -881,7 +881,7 @@ void main() {
     await tester.tap(find.text('Archive'));
     await tester.pumpAndSettle();
     expect(api.dayFetchCalls, ['Monday', 'Friday']);
-    expect(find.widgetWithText(ActionChip, 'Late'), findsOneWidget);
+    expect(find.byKey(const ValueKey('filter-Late')), findsOneWidget);
   });
 
   testWidgets(
@@ -1372,6 +1372,8 @@ void main() {
 
   testWidgets('following from show pages and rows builds the latest feed',
       (tester) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final older = _archiveEpisode('[2026.11.20] Older set', 'Night shift', '1');
     final newest =
         _archiveEpisode('[2026.12.02] Newest set', 'Night shift', '2');
@@ -1426,13 +1428,39 @@ void main() {
       [newest.id, middle.id, older.id, undated.id],
     );
 
-    await tester.tap(find.widgetWithText(ActionChip, older.show));
+    await StorageService().saveProgress(_progressFor(middle, DateTime.now()));
+    await tester.pumpAndSettle();
+    final cover = find.byKey(ValueKey('filter-${older.show}'));
+    await tester.tap(cover);
+    await tester.pumpAndSettle();
+    expect(find.text('All shows'), findsOneWidget);
+    expect(find.text('CONTINUE LISTENING'), findsOneWidget);
+    expect(find.text(middle.title), findsOneWidget);
+    expect(
+        tester
+            .widgetList<EpisodeListItem>(find.byType(EpisodeListItem))
+            .map((row) => row.episode.id),
+        [newest.id, older.id]);
+    expect(find.text('Wed, 2 Dec 2026'), findsOneWidget);
+    await StorageService().clearProgress(middle.id);
+    await tester.pumpAndSettle();
+    await tester.tap(cover);
+    await tester.pumpAndSettle();
+    expect(find.text(middle.title), findsOneWidget);
+    await tester.tap(cover);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('All shows'));
+    await tester.pumpAndSettle();
+    expect(find.text(middle.title), findsOneWidget);
+    await tester.tap(cover);
+    await tester.pumpAndSettle();
+    await tester.longPress(cover);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Following'));
     await tester.pumpAndSettle();
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(ActionChip, older.show), findsNothing);
+    expect(cover, findsNothing);
     expect(find.text(newest.title), findsNothing);
     expect(find.text(middle.title), findsOneWidget);
   });

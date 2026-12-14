@@ -64,6 +64,15 @@ void main() {
         encodedUrl: 'mix');
     expect(episode.date, DateTime(2026, 12, 11));
     expect(episode.title, 'Rewind [2024.02.30]');
+    expect(episode.recordingTime, '12:34');
+    final invalid = Episode.fromJson(
+        {...episode.toJson(), 'name': '20261211-256100-Rewind'});
+    expect(invalid.date, episode.date);
+    expect(invalid.recordingTime, isNull);
+    expect(
+        Episode.fromJson({...episode.toJson(), 'name': '[2026.12.11] Rewind'})
+            .recordingTime,
+        isNull);
   });
 
   test('archive HTTPS upgrade matches the whole host regardless of case', () {

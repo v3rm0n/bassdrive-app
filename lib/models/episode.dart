@@ -1,7 +1,8 @@
 class Episode {
   static final RegExp _datePattern = RegExp(r'\[(\d{4})\.(\d{2})\.(\d{2})\]');
 
-  static final RegExp _compactDate = RegExp(r'^(\d{4})(\d{2})(\d{2})-\d{6}-');
+  static final RegExp _compactDate =
+      RegExp(r'^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})-');
 
   final String name;
   final String show;
@@ -30,6 +31,18 @@ class Episode {
 
   late final _stamp = _parseStamp(_compactDate.firstMatch(name)) ??
       _parseStamp(_datePattern.firstMatch(name));
+
+  /// Only compact filenames include a recording time. Older dates have no zone or time.
+  String? get recordingTime {
+    final match = _stamp?.match;
+    if (match == null || match.pattern != _compactDate) return null;
+    if (int.parse(match[4]!) > 23 ||
+        int.parse(match[5]!) > 59 ||
+        int.parse(match[6]!) > 59) {
+      return null;
+    }
+    return '${match.group(4)}:${match.group(5)}';
+  }
 
   late final String displayName = _computeDisplayName();
   DateTime? get date => _stamp?.date;
