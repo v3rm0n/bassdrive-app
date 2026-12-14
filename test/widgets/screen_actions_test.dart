@@ -131,12 +131,18 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
-    expect(tester.widget<PlayerHeroCover>(find.byType(PlayerHeroCover)).name,
-        episode.show);
+    expect(find.byKey(const ValueKey('filter-Night shift')), findsOneWidget);
+    expect(
+        tester
+            .widgetList<PlayerHeroCover>(find.byType(PlayerHeroCover))
+            .map((cover) => cover.name),
+        [episode.show, episode.show]);
     expect(find.text('Wed, 2 Dec 2026 · 17:30'), findsOneWidget);
     expect(find.byTooltip('Play Late set 2 December 2026'), findsOneWidget);
     await tester.tap(find.byTooltip('More options'));
     await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('Download')).dx,
+        tester.getTopLeft(find.text('Copy link')).dx);
     await tester.tap(find.text('Remove from favourites'));
     await tester.pumpAndSettle();
     expect(find.text('No favourites yet'), findsOneWidget);

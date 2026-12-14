@@ -121,7 +121,7 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
       _favouriteShows = shows;
       _hasFavourites = favouriteIds.isNotEmpty;
       _allFavouriteEpisodes = episodes;
-      if (shows.length < 2 || !shows.containsKey(_selectedShowFilter)) {
+      if (!shows.containsKey(_selectedShowFilter)) {
         _selectedShowFilter = null;
       }
       _filteredEpisodes = _computeFilteredEpisodes();
@@ -299,7 +299,7 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
                         child: CustomScrollView(
                           physics: const AlwaysScrollableScrollPhysics(),
                           slivers: [
-                            if (uniqueShows.length > 1)
+                            if (uniqueShows.isNotEmpty)
                               SliverToBoxAdapter(
                                 child: ShowArtworkFilter(
                                   heading: 'SHOWS IN FAVOURITES',

@@ -1090,6 +1090,41 @@ void main() {
     expect(find.byTooltip('Download episode'), findsOneWidget);
   });
 
+  testWidgets('Artwork menu tracks downloads and closes on retry',
+      (tester) async {
+    final downloads = _FakeDownloadService()
+      ..update(_archiveEpisode.id, DownloadStatus.downloaded, 1);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.darkTheme,
+      home: Scaffold(
+          body: EpisodeListItem(
+        episode: _archiveEpisode,
+        withArtwork: true,
+        playerService: _FakeAudioPlayerService(),
+        storageService: StorageService(),
+        downloadService: downloads,
+      )),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('More options'));
+    await tester.pumpAndSettle();
+    expect(find.byType(StripAction), findsNothing);
+    expect(tester.getTopLeft(find.text('Downloaded')).dx,
+        tester.getTopLeft(find.text('Copy link')).dx);
+    await tester.tap(find.text('Downloaded'));
+    await tester.pumpAndSettle();
+    expect(downloads.requests, isEmpty);
+    downloads.update(_archiveEpisode.id, DownloadStatus.downloading, 0.41);
+    await tester.pump();
+    expect(find.text('41%'), findsOneWidget);
+    downloads.update(_archiveEpisode.id, DownloadStatus.error);
+    await tester.pump();
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(downloads.requests.single, (_archiveEpisode, DownloadType.manual));
+    expect(find.text('Copy link'), findsNothing);
+  });
+
   testWidgets('FullPlayer switches listeners when its download service changes',
       (tester) async {
     final player = _FakeAudioPlayerService(

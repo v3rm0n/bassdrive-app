@@ -129,6 +129,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Archive'));
     await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, 'Archive'), findsOneWidget);
     await tester.tap(find.byTooltip('Search shows and episodes'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Saved mix');

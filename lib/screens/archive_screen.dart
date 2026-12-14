@@ -245,9 +245,7 @@ class _ArchiveScreenState extends State<ArchiveScreen>
                   if (_isSearching) widget.onRequestAllDays?.call();
                 },
               )
-            : Text('ARCHIVE',
-                style:
-                    AppTypography.display(size: 38, weight: FontWeight.w900)),
+            : const Text('Archive'),
         actions: [
           IconButton(
             tooltip: _searchOpen ? 'Clear search' : 'Search shows and episodes',

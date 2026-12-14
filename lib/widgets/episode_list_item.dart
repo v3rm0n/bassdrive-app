@@ -152,6 +152,11 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
       _toggleFavourite();
       return;
     }
+    if (action == 'download') {
+      downloadEpisodeWithFeedback(context, widget.episode,
+          widget.downloadService ?? DownloadService());
+      return;
+    }
     if (action == 'copy') {
       copyLink(
         context,
@@ -333,12 +338,9 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
                           ? 'Remove from favourites'
                           : 'Add to favourites')),
                   if (DownloadService.isSupported)
-                    PopupMenuItem(
-                        enabled: false,
-                        child: EpisodeDownloadButton(
-                            episode: episode,
-                            service:
-                                widget.downloadService ?? DownloadService())),
+                    EpisodeDownloadMenuItem(
+                        episode: episode,
+                        service: widget.downloadService ?? DownloadService()),
                 ],
                 const AppMenuItem(value: 'next', child: Text('Play next')),
                 const AppMenuItem(value: 'add', child: Text('Add to queue')),

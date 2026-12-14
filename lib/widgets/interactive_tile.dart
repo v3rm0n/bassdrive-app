@@ -42,7 +42,8 @@ class InteractiveTile extends StatelessWidget {
 /// Keep the native menu route, selection, and keyboard navigation. Standard
 /// PopupMenuItem paints a square InkWell all the way to the menu edges.
 class AppMenuItem<T> extends PopupMenuItem<T> {
-  const AppMenuItem({super.key, required super.value, required super.child});
+  const AppMenuItem(
+      {super.key, required super.value, super.enabled, required super.child});
 
   @override
   PopupMenuItemState<T, AppMenuItem<T>> createState() => _AppMenuItemState<T>();
@@ -53,7 +54,7 @@ class _AppMenuItemState<T> extends PopupMenuItemState<T, AppMenuItem<T>> {
   Widget build(BuildContext context) => MergeSemantics(
         child: buildSemantics(
           child: AppInkWell(
-            onTap: handleTap,
+            onTap: widget.enabled ? handleTap : null,
             inset: const EdgeInsets.symmetric(vertical: 1),
             child: Container(
               alignment: AlignmentDirectional.centerStart,
