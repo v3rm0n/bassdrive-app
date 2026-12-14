@@ -12,6 +12,7 @@ import '../ui/theme/interaction.dart';
 import '../utils/copy_link.dart';
 import 'action_strip.dart';
 import 'episode_download_button.dart';
+import 'episode_play_button.dart';
 import 'interactive_tile.dart';
 
 // Re-export DownloadType for convenience
@@ -24,7 +25,7 @@ class EpisodeListItem extends StatefulWidget {
   final StorageService storageService;
   final VoidCallback? onOpenPlayer;
   final Widget? trailing;
-  final Widget? followingPlayback;
+  final bool withArtwork;
   final String? detail;
   final DownloadService? downloadService;
 
@@ -39,7 +40,7 @@ class EpisodeListItem extends StatefulWidget {
     required this.storageService,
     this.onOpenPlayer,
     this.trailing,
-    this.followingPlayback,
+    this.withArtwork = false,
     this.detail,
     this.downloadService,
     this.showShowName = true,
@@ -265,15 +266,15 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
             : 0.0;
 
     final episode = widget.episode;
-    final following = widget.followingPlayback != null;
+    final withArtwork = widget.withArtwork;
     final parts = episode.show.split(' - ');
     final repeats =
         episode.title == episode.show || episode.title == parts.join(' with ');
-    final title = following && repeats ? parts.first : episode.title;
+    final title = withArtwork && repeats ? parts.first : episode.title;
     final dateLabel = episode.dateLabel;
     final date = episode.date;
     const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    final aired = !following || date == null
+    final aired = !withArtwork || date == null
         ? null
         : [
             '${weekdays[date.weekday - 1]}, ${date.day} ${Episode.monthNames[date.month - 1].substring(0, 3)} ${date.year}',
@@ -281,8 +282,8 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
           ].join(' · ');
     final notes = [
       if (widget.detail != null) widget.detail!,
-      if (following && repeats && parts.length > 1) parts.skip(1).join(' - '),
-      if (widget.showShowName && !(following && repeats)) episode.show,
+      if (withArtwork && repeats && parts.length > 1) parts.skip(1).join(' - '),
+      if (widget.showShowName && !(withArtwork && repeats)) episode.show,
       if (!widget.showShowName && dateLabel != null) 'Aired $dateLabel',
       if (isCompleted) 'Played',
       if (hasProgress && progressPercentage > 0)
@@ -314,7 +315,7 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
             // Reserve room for the title beside three 48px controls. On small
             // screens the commands can sit below it without shrinking targets.
             final below = bounds.maxWidth <
-                (following ? 168 : 220) +
+                (withArtwork ? 168 : 220) +
                     MediaQuery.textScalerOf(context).scale(112);
             final menu = PopupMenuButton<String>(
               style:
@@ -325,7 +326,7 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
               padding: EdgeInsets.zero,
               onSelected: _handleMenuAction,
               itemBuilder: (context) => [
-                if (following) ...[
+                if (withArtwork) ...[
                   AppMenuItem(
                       value: 'favourite',
                       child: Text(_isFavourite
@@ -353,10 +354,15 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
                 ),
               ],
             );
-            final actions = following
-                ? Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [widget.followingPlayback!, menu])
+            final actions = withArtwork
+                ? Row(mainAxisSize: MainAxisSize.min, children: [
+                    EpisodePlayButton(
+                        player: widget.playerService,
+                        episode: episode,
+                        show: widget.show,
+                        filled: true),
+                    menu
+                  ])
                 : widget.trailing ??
                     ActionStrip.compact(
                       raised: isCurrentEpisode,
@@ -381,7 +387,7 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
                       ],
                     );
             final metadata = Row(children: [
-              if (following)
+              if (withArtwork)
                 PlayerHeroCover(name: episode.show, size: 60)
               else
                 _leading(
@@ -419,7 +425,7 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ],
-                    if (following && aired != null)
+                    if (withArtwork && aired != null)
                       Text(aired,
                           style: theme.textTheme.bodySmall
                               ?.copyWith(color: AppColors.textSecondary)),

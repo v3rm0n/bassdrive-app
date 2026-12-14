@@ -1,5 +1,4 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 
 import '../models/archive_day.dart';
@@ -15,7 +14,8 @@ import '../ui/theme/interaction.dart';
 import '../widgets/action_strip.dart';
 import '../widgets/archive_retry.dart';
 import '../widgets/episode_list_item.dart';
-import '../widgets/listenable_selector.dart';
+import '../widgets/episode_play_button.dart';
+import '../widgets/show_artwork_filter.dart';
 import '../widgets/show_list_item.dart';
 import 'show_detail_screen.dart';
 
@@ -538,77 +538,14 @@ class _ArchiveScreenState extends State<ArchiveScreen>
               show: show,
               recording: episode,
               onTap: () => _openShow(show),
-              playback: _playButton(episode, show),
+              playback: EpisodePlayButton(
+                  player: widget.playerService, episode: episode, show: show),
             );
           },
         ),
         loadAllDays: true,
       )),
     ]);
-  }
-
-  /// Keep the browser open. The mini player (or desktop player) reflects
-  /// changes immediately without navigating away from the selected tab.
-  Widget _playButton(Episode episode, Show show,
-      {bool latest = false, bool filled = false}) {
-    final player = widget.playerService;
-    return ListenableSelector(
-      listenable: player,
-      select: () {
-        final current = player.currentEpisode?.id == episode.id;
-        return (
-          current: current,
-          busy: current && player.isLoading,
-          playing: current && player.isPlaying && !player.hasError,
-        );
-      },
-      builder: (context, state) {
-        final (:current, :busy, :playing) = state;
-        final label = latest
-            ? 'latest from ${show.name}'
-            : '${episode.title} ${episode.dateLabel ?? ''}'.trim();
-        return IconButton(
-          tooltip:
-              busy ? 'Loading $label' : '${playing ? 'Pause' : 'Play'} $label',
-          onPressed: busy
-              ? null
-              : () async {
-                  if (current &&
-                      !player.hasError &&
-                      !player.isEpisodeRestored) {
-                    await player.togglePlayPause();
-                  } else {
-                    await player.playEpisode(episode,
-                        showEpisodes: show.episodes);
-                  }
-                  if (!context.mounted ||
-                      player.currentEpisode?.id != episode.id ||
-                      !player.hasError) {
-                    return;
-                  }
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                      content:
-                          Text('Could not play this episode. Try again.')));
-                },
-          style: filled
-              ? InteractionLayer.buttonStyle(const CircleBorder(),
-                      onSignal: true)
-                  .merge(IconButton.styleFrom(
-                      backgroundColor: AppColors.signal,
-                      foregroundColor: AppColors.onSignal,
-                      minimumSize: const Size.square(36),
-                      padding: const EdgeInsets.all(5)))
-              : null,
-          icon: busy
-              ? const SizedBox.square(
-                  dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2))
-              : Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                  color: filled ? AppColors.onSignal : AppColors.signal,
-                  size: 28),
-        );
-      },
-    );
   }
 
   Widget _buildFollowing(ThemeData theme) {
@@ -659,6 +596,7 @@ class _ArchiveScreenState extends State<ArchiveScreen>
 
     final followedShows = shows.values.toList();
     final selected = shows[_selectedShowId];
+    final headerCount = selected == null ? 2 : 1;
     final latestEpisodes = selected?.episodes ??
         (episodes.values.toList()..sort(Episode.newestFirst));
     return Column(
@@ -672,45 +610,22 @@ class _ArchiveScreenState extends State<ArchiveScreen>
                   ? null
                   : const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.only(bottom: AppSpacing.md),
-              itemCount: latestEpisodes.length + 2,
+              itemCount: latestEpisodes.length + headerCount,
               itemBuilder: (context, index) {
                 if (index == 0) {
-                  return _FollowedShows(
+                  return ShowArtworkFilter(
+                    heading: 'FOLLOWED SHOWS',
                     shows: followedShows,
-                    selected: selected,
-                    onSelect: (show) => setState(() =>
-                        _selectedShowId = show == selected ? null : show.id),
+                    selectedId: selected?.id,
+                    onChanged: (id) => setState(() => _selectedShowId = id),
                     onOpen: _openShow,
                   );
                 }
-                if (index == 1) {
-                  return selected == null
-                      ? _buildSectionHeader('LATEST FROM YOUR SHOWS')
-                      : Container(
-                          color: AppColors.surface,
-                          padding: const EdgeInsets.only(left: 16, right: 4),
-                          child: Row(children: [
-                            Expanded(
-                                child: Text(selected.name.toUpperCase(),
-                                    style: AppTypography.kicker(
-                                        color: AppColors.signal),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis)),
-                            TextButton.icon(
-                              onPressed: () =>
-                                  setState(() => _selectedShowId = null),
-                              icon: const Icon(Icons.close_rounded, size: 16),
-                              label: const Text('All shows'),
-                            ),
-                          ]),
-                        );
+                if (selected == null && index == 1) {
+                  return _buildSectionHeader('LATEST FROM YOUR SHOWS');
                 }
-                final episode = latestEpisodes[index - 2];
-                final show = selected ?? shows[episode.show];
-                return _buildEpisodeRow(episode,
-                    playback: show == null
-                        ? null
-                        : _playButton(episode, show, filled: true));
+                return _buildEpisodeRow(latestEpisodes[index - headerCount],
+                    withArtwork: true);
               },
             ),
             loadAllDays: true,
@@ -812,7 +727,7 @@ class _ArchiveScreenState extends State<ArchiveScreen>
     );
   }
 
-  Widget _buildEpisodeRow(Episode episode, {Widget? playback}) {
+  Widget _buildEpisodeRow(Episode episode, {bool withArtwork = false}) {
     return EpisodeListItem(
       key: ValueKey(episode.id),
       episode: episode,
@@ -821,7 +736,7 @@ class _ArchiveScreenState extends State<ArchiveScreen>
       storageService: widget.storageService,
       onOpenPlayer: widget.onPlayEpisode,
       showShowName: true,
-      followingPlayback: playback,
+      withArtwork: withArtwork,
     );
   }
 
@@ -831,7 +746,11 @@ class _ArchiveScreenState extends State<ArchiveScreen>
       show: latest,
       playback: latest.episodes.isEmpty
           ? null
-          : _playButton(latest.episodes.first, latest, latest: true),
+          : EpisodePlayButton(
+              player: widget.playerService,
+              episode: latest.episodes.first,
+              show: latest,
+              latest: true),
       dayLabel: dayLabel,
       isFollowed: widget.storageService.isShowFollowedSync(show.id),
       onToggleFollow: () => widget.storageService.toggleFollowShow(show.id),
@@ -922,101 +841,5 @@ class _ContinueListeningCard extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-class _FollowedShows extends StatelessWidget {
-  const _FollowedShows(
-      {required this.shows,
-      required this.selected,
-      required this.onSelect,
-      required this.onOpen});
-
-  final List<Show> shows;
-  final Show? selected;
-  final ValueChanged<Show> onSelect;
-  final ValueChanged<Show> onOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-          child: Text('FOLLOWED SHOWS',
-              style: AppTypography.kicker(color: AppColors.signal))),
-      SizedBox(
-        height: 148 + MediaQuery.textScalerOf(context).scale(18),
-        child: ScrollConfiguration(
-          behavior: ScrollConfiguration.of(context).copyWith(dragDevices: {
-            ...ScrollConfiguration.of(context).dragDevices,
-            PointerDeviceKind.mouse,
-          }),
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-            itemCount: shows.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 8),
-            itemBuilder: (context, index) {
-              final show = shows[index];
-              final active = selected == show;
-              return Semantics(
-                selected: active,
-                button: true,
-                label: show.name,
-                onLongPressHint: 'Open show details',
-                child: AppInkWell(
-                  key: ValueKey('filter-${show.id}'),
-                  onTap: () => onSelect(show),
-                  onLongPress: () => onOpen(show),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(AppRadii.md)),
-                  child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 6),
-                      width: 138,
-                      child: Column(children: [
-                        Stack(children: [
-                          Container(
-                              padding: const EdgeInsets.all(2),
-                              decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                      width: 2,
-                                      color: active
-                                          ? AppColors.signal
-                                          : Colors.transparent)),
-                              child:
-                                  PlayerHeroCover(name: show.name, size: 114)),
-                          if (active)
-                            const Positioned(
-                                right: 11,
-                                top: 11,
-                                child: CircleAvatar(
-                                    radius: 10,
-                                    backgroundColor: AppColors.signal,
-                                    child: Icon(Icons.check_rounded,
-                                        size: 16, color: AppColors.onSignal))),
-                        ]),
-                        const SizedBox(height: 4),
-                        ExcludeSemantics(
-                            child: Text(show.name.split(' - ').first,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .labelLarge
-                                    ?.copyWith(
-                                        fontSize: 13,
-                                        color: active
-                                            ? AppColors.signal
-                                            : AppColors.textPrimary))),
-                      ])),
-                ),
-              );
-            },
-          ),
-        ),
-      ),
-    ]);
   }
 }

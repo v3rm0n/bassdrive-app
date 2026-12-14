@@ -612,6 +612,7 @@ class _HomeScreenState extends State<HomeScreen> {
           builder: () => data == null
               ? _archiveStatus(context)
               : FavouritesScreen(
+                  onOpenShow: _openShow,
                   archive: data.archive,
                   showIndex: _showIndex.value,
                   onRequestAllDays:

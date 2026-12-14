@@ -11,6 +11,7 @@ import '../ui/theme/interaction.dart';
 import '../widgets/action_strip.dart';
 import '../widgets/archive_retry.dart';
 import '../widgets/episode_list_item.dart';
+import '../widgets/show_artwork_filter.dart';
 
 enum SortOption {
   dateNewest,
@@ -28,6 +29,7 @@ class FavouritesScreen extends StatefulWidget {
   final AudioPlayerService playerService;
   final StorageService storageService;
   final VoidCallback? onPlayEpisode;
+  final ValueChanged<Show>? onOpenShow;
   const FavouritesScreen({
     super.key,
     required this.archive,
@@ -38,6 +40,7 @@ class FavouritesScreen extends StatefulWidget {
     required this.playerService,
     required this.storageService,
     this.onPlayEpisode,
+    this.onOpenShow,
   });
 
   @override
@@ -46,7 +49,7 @@ class FavouritesScreen extends StatefulWidget {
 
 class _FavouritesScreenState extends State<FavouritesScreen> {
   final TextEditingController _searchController = TextEditingController();
-  late ShowIndex _index;
+  Map<String, Show> _favouriteShows = {};
   List<Episode> _allFavouriteEpisodes = [];
   List<Episode> _filteredEpisodes = [];
   bool _isLoading = true;
@@ -100,16 +103,25 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
     final favouriteIds = await widget.storageService.getFavouriteIds();
     if (!mounted) return;
     if (requestDays && favouriteIds.isNotEmpty) widget.onRequestAllDays?.call();
-    _index = widget.showIndex ?? ShowIndex(widget.archive);
-    final episodes = _index.episodes.values
+    final index = widget.showIndex ?? ShowIndex(widget.archive);
+    final episodes = index.episodes.values
         .where((episode) => favouriteIds.contains(episode.id))
         .toList();
 
+    final shows = <String, Show>{};
+    for (final episode in episodes) {
+      shows.putIfAbsent(
+          episode.show,
+          () =>
+              index.shows[episode.show] ??
+              Show(name: episode.show, episodes: [episode]));
+    }
+
     setState(() {
+      _favouriteShows = shows;
       _hasFavourites = favouriteIds.isNotEmpty;
       _allFavouriteEpisodes = episodes;
-      if (_selectedShowFilter != null &&
-          !episodes.any((e) => e.show == _selectedShowFilter)) {
+      if (shows.length < 2 || !shows.containsKey(_selectedShowFilter)) {
         _selectedShowFilter = null;
       }
       _filteredEpisodes = _computeFilteredEpisodes();
@@ -173,12 +185,6 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
     });
   }
 
-  List<String> _getUniqueShows() {
-    final shows = _allFavouriteEpisodes.map((e) => e.show).toSet().toList();
-    shows.sort();
-    return shows;
-  }
-
   String _getSortLabel(SortOption sort) {
     switch (sort) {
       case SortOption.dateNewest:
@@ -195,7 +201,8 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final uniqueShows = _getUniqueShows();
+    final uniqueShows = _favouriteShows.values.toList()
+      ..sort((a, b) => a.name.compareTo(b.name));
     final canRetry =
         _hasFavourites && widget.hasMissingDays && !widget.isArchiveLoading;
 
@@ -283,94 +290,78 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
                               ],
                             ),
                           ),
-                          if (uniqueShows.length > 1) ...[
-                            const SizedBox(height: AppSpacing.xs),
-                            SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              child: Row(
-                                children: [
-                                  Text(
-                                    'SHOW',
-                                    style: AppTypography.kicker(size: 10),
-                                  ),
-                                  const SizedBox(width: AppSpacing.xs),
-                                  Padding(
-                                    padding: const EdgeInsets.only(right: 6),
-                                    child: _FilterPill(
-                                      label: 'All shows',
-                                      isSelected: _selectedShowFilter == null,
-                                      onTap: () => _onShowFilterChanged(null),
-                                    ),
-                                  ),
-                                  for (final show in uniqueShows)
-                                    Padding(
-                                      padding: const EdgeInsets.only(right: 6),
-                                      child: _FilterPill(
-                                        label: show,
-                                        isSelected: _selectedShowFilter == show,
-                                        onTap: () => _onShowFilterChanged(show),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ],
                         ],
                       ),
                     ),
                     Expanded(
-                      child: _filteredEpisodes.isEmpty
-                          ? Center(
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  const Icon(
-                                    Icons.search_off_rounded,
-                                    size: 40,
-                                    color: AppColors.textMuted,
-                                  ),
-                                  const SizedBox(height: AppSpacing.md),
-                                  Text(
-                                    'No matches found',
-                                    style: theme.textTheme.titleLarge,
-                                  ),
-                                  const SizedBox(height: AppSpacing.xs),
-                                  StripAction(
-                                    onPressed: () {
-                                      _searchController.clear();
-                                      _onSearchChanged('');
-                                      _onShowFilterChanged(null);
-                                    },
-                                    icon: const Icon(Icons.clear_all),
-                                    label: 'Clear all filters',
-                                  ),
-                                ],
+                      child: RefreshIndicator(
+                        onRefresh: _loadFavourites,
+                        child: CustomScrollView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          slivers: [
+                            if (uniqueShows.length > 1)
+                              SliverToBoxAdapter(
+                                child: ShowArtworkFilter(
+                                  heading: 'SHOWS IN FAVOURITES',
+                                  shows: uniqueShows,
+                                  selectedId: _selectedShowFilter,
+                                  onChanged: _onShowFilterChanged,
+                                  onOpen: widget.onOpenShow,
+                                ),
                               ),
-                            )
-                          : RefreshIndicator(
-                              onRefresh: _loadFavourites,
-                              child: ListView.builder(
-                                physics: const AlwaysScrollableScrollPhysics(),
+                            if (_filteredEpisodes.isEmpty)
+                              SliverFillRemaining(
+                                hasScrollBody: false,
+                                child: Center(
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      const Icon(
+                                        Icons.search_off_rounded,
+                                        size: 40,
+                                        color: AppColors.textMuted,
+                                      ),
+                                      const SizedBox(height: AppSpacing.md),
+                                      Text(
+                                        'No matches found',
+                                        style: theme.textTheme.titleLarge,
+                                      ),
+                                      const SizedBox(height: AppSpacing.xs),
+                                      StripAction(
+                                        onPressed: () {
+                                          _searchController.clear();
+                                          _onSearchChanged('');
+                                          _onShowFilterChanged(null);
+                                        },
+                                        icon: const Icon(Icons.clear_all),
+                                        label: 'Clear all filters',
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              )
+                            else
+                              SliverPadding(
                                 padding: const EdgeInsets.only(bottom: 16),
-                                itemCount: _filteredEpisodes.length,
-                                itemBuilder: (context, index) {
-                                  final episode = _filteredEpisodes[index];
-                                  final show = _index.shows[episode.show] ??
-                                      Show(
-                                        name: episode.show,
-                                        episodes: [episode],
-                                      );
-                                  return EpisodeListItem(
-                                    key: ValueKey(episode.id),
-                                    episode: episode,
-                                    show: show,
-                                    playerService: widget.playerService,
-                                    storageService: widget.storageService,
-                                    onOpenPlayer: widget.onPlayEpisode,
-                                  );
-                                },
+                                sliver: SliverList.builder(
+                                  itemCount: _filteredEpisodes.length,
+                                  itemBuilder: (context, index) {
+                                    final episode = _filteredEpisodes[index];
+                                    return EpisodeListItem(
+                                      key: ValueKey(episode.id),
+                                      episode: episode,
+                                      show: _favouriteShows[episode.show],
+                                      playerService: widget.playerService,
+                                      storageService: widget.storageService,
+                                      onOpenPlayer: widget.onPlayEpisode,
+                                      withArtwork: true,
+                                    );
+                                  },
+                                ),
                               ),
-                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ],
                 ),

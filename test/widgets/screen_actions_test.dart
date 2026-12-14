@@ -10,6 +10,7 @@ import 'package:bassdrive_radio/screens/listening_stats_screen.dart';
 import 'package:bassdrive_radio/services/audio_player_service.dart';
 import 'package:bassdrive_radio/services/download_service.dart';
 import 'package:bassdrive_radio/services/storage_service.dart';
+import 'package:bassdrive_radio/ui/player/player_hero_cover.dart';
 import 'package:bassdrive_radio/widgets/episode_list_item.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -43,6 +44,7 @@ void main() {
   testWidgets(
       'Favourites combines four visible sorts with search and show filters',
       (tester) async {
+    Show? opened;
     final shows = <Show>[];
     for (final (name, show) in [
       ('Alpha', 'Zulu radio'),
@@ -56,6 +58,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: FavouritesScreen(
         archive: {'Monday': ArchiveDay(day: 'Monday', shows: shows)},
+        onOpenShow: (show) => opened = show,
         playerService: _IdlePlayer(),
         storageService: storage,
       ),
@@ -74,7 +77,25 @@ void main() {
       expect(tester.getTopLeft(find.text(first)).dy,
           lessThan(tester.getTopLeft(find.text(other)).dy));
     }
-    await tester.tap(find.text('Zulu radio').first);
+    final cover = find.byKey(const ValueKey('filter-Zulu radio'));
+    for (final target in [
+      cover,
+      find.widgetWithText(EpisodeListItem, 'Alpha')
+    ]) {
+      final image =
+          find.descendant(of: target, matching: find.byType(PlayerHeroCover));
+      expect(tester.widget<PlayerHeroCover>(image).name, 'Zulu radio');
+    }
+    await tester.longPress(cover);
+    await tester.pumpAndSettle();
+    expect(opened?.name, 'Zulu radio');
+    await tester.tap(cover);
+    await tester.pumpAndSettle();
+    expect(find.text('1 saved'), findsOneWidget);
+    await tester.tap(cover);
+    await tester.pumpAndSettle();
+    expect(find.text('2 saved'), findsOneWidget);
+    await tester.tap(cover);
     await tester.pumpAndSettle();
     expect(find.text('1 saved'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'Beta');
@@ -84,6 +105,41 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.widgetWithText(EpisodeListItem, 'Beta'), findsOneWidget);
     expect(find.widgetWithText(EpisodeListItem, 'Alpha'), findsNothing);
+  });
+
+  testWidgets(
+      'A single favourite has artwork, recording time and a remove action',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final episode = Episode(
+      name: '20261202-173000-Late set',
+      show: 'Night shift',
+      url: 'mix',
+      encodedUrl: 'mix',
+    );
+    await storage.addToFavourites(episode.id);
+    await tester.pumpWidget(MaterialApp(
+      home: FavouritesScreen(
+        archive: {
+          'Wednesday': ArchiveDay(day: 'Wednesday', shows: [
+            Show(name: episode.show, episodes: [episode]),
+          ]),
+        },
+        playerService: _IdlePlayer(),
+        storageService: storage,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(tester.widget<PlayerHeroCover>(find.byType(PlayerHeroCover)).name,
+        episode.show);
+    expect(find.text('Wed, 2 Dec 2026 · 17:30'), findsOneWidget);
+    expect(find.byTooltip('Play Late set 2 December 2026'), findsOneWidget);
+    await tester.tap(find.byTooltip('More options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove from favourites'));
+    await tester.pumpAndSettle();
+    expect(find.text('No favourites yet'), findsOneWidget);
   });
 
   testWidgets('Listening stats AppBar has no refresh button', (tester) async {
