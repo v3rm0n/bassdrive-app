@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../ui/player/shortwave_wordmark.dart';
 import '../ui/theme/app_theme_tokens.dart';
 import '../ui/theme/component_theme_extensions.dart';
+import '../ui/theme/interaction.dart';
 import '../utils/platform_utils.dart';
 import 'readable_width.dart';
 import 'sunset_landscape.dart';
@@ -138,65 +139,117 @@ class AdaptiveNavigation extends StatelessWidget {
   Widget _destination(
       BuildContext context, NavigationItem item, NavigationChromeTheme chrome,
       {double? sunDistance}) {
-    final desktop = sunDistance == null;
     final active = currentIndex == item.index;
     final playing = item.isProminent && isAudioPlaying;
-    final color = active ? AppColors.signal : AppColors.textSecondary;
+    final live = playing && isLiveAudio && !active;
+    final icon = playing
+        ? Icons.graphic_eq_rounded
+        : active
+            ? item.selectedIcon ?? item.icon
+            : item.icon;
+    void select() => onDestinationSelected(item.index);
+    if (sunDistance == null) {
+      return SidebarAction(
+          icon: icon,
+          label: item.label,
+          onTap: select,
+          active: active,
+          live: live);
+    }
     // Keep the glyph legible as the sun crosses intermediate destinations.
-    final overSun = sunDistance != null && sunDistance < 18;
-    final iconColor = playing && isLiveAudio && !active
-        ? AppColors.onAir
-        : desktop
-            ? color
-            : AppColors.textPrimary;
-    final icon = Icon(
-        playing
-            ? Icons.graphic_eq_rounded
-            : active
-                ? item.selectedIcon ?? item.icon
-                : item.icon,
-        color: overSun ? AppColors.onSignal : iconColor,
-        size: desktop ? 23 : 24);
-    final text = Text(item.label,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-            fontSize: desktop ? 15 : 11.5,
-            fontWeight: active || !desktop ? FontWeight.w700 : FontWeight.w500,
-            color: color));
     return Semantics(
       button: true,
       selected: active,
-      child: Material(
-        color: desktop && active
-            ? chrome.activeItemBackground
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(chrome.itemRadius),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => onDestinationSelected(item.index),
-          child: desktop
-              ? Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Row(children: [
-                    icon,
-                    const SizedBox(width: 12),
-                    Expanded(child: text)
-                  ]))
-              : Padding(
-                  padding: const EdgeInsets.only(top: 14, bottom: 3),
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    AnimatedSlide(
-                      offset: active ? const Offset(0, -.125) : Offset.zero,
-                      duration: MediaQuery.disableAnimationsOf(context)
-                          ? Duration.zero
-                          : AppMotion.quick,
-                      curve: AppMotion.entranceCurve,
-                      child: icon,
-                    ),
-                    const SizedBox(height: 12),
-                    text,
-                  ])),
+      child: AppInkWell(
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(chrome.itemRadius)),
+        onTap: select,
+        child: Padding(
+          padding: const EdgeInsets.only(top: 14, bottom: 3),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            AnimatedSlide(
+              offset: active ? const Offset(0, -.125) : Offset.zero,
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : AppMotion.quick,
+              curve: AppMotion.entranceCurve,
+              child: Icon(icon,
+                  size: 24,
+                  color: sunDistance < 18
+                      ? AppColors.onSignal
+                      : live
+                          ? AppColors.onAir
+                          : AppColors.textPrimary),
+            ),
+            const SizedBox(height: 12),
+            Text(item.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color:
+                        active ? AppColors.signal : AppColors.textSecondary)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// Destinations and sheet actions share the same alignment and state shape.
+class SidebarAction extends StatelessWidget {
+  const SidebarAction(
+      {super.key,
+      required this.icon,
+      required this.label,
+      required this.onTap,
+      this.active = false,
+      this.live = false});
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool active;
+  final bool live;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final chrome = theme.extension<NavigationChromeTheme>() ??
+        NavigationChromeTheme.standard();
+    final shape = RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(chrome.itemRadius));
+    final color = active ? AppColors.signal : AppColors.textSecondary;
+    return Semantics(
+      button: true,
+      selected: active,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 1.5),
+        child: Material(
+          color: active ? chrome.activeItemBackground : Colors.transparent,
+          shape: shape,
+          child: AppInkWell(
+            shape: shape,
+            onTap: onTap,
+            child: Padding(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 12.5),
+              child: Row(children: [
+                Icon(icon, size: 23, color: live ? AppColors.onAir : color),
+                const SizedBox(width: 12),
+                Expanded(
+                    child: Text(label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                            fontSize: 15,
+                            fontWeight:
+                                active ? FontWeight.w700 : FontWeight.w500,
+                            color: color))),
+              ]),
+            ),
+          ),
         ),
       ),
     );

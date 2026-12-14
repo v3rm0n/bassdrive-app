@@ -13,6 +13,7 @@ import '../services/storage_service.dart';
 import '../ui/player/player_primitives.dart';
 import '../ui/player/volume_control.dart';
 import '../ui/theme/app_theme_tokens.dart';
+import '../ui/theme/interaction.dart';
 import '../utils/copy_link.dart';
 import '../utils/platform_utils.dart';
 import 'action_strip.dart';
@@ -20,6 +21,7 @@ import 'broadcast_schedule.dart';
 import 'episode_download_button.dart';
 import 'live_moments.dart';
 import 'settings_sheet.dart';
+import 'interactive_tile.dart';
 
 class FullPlayer extends StatefulWidget {
   final AudioPlayerService playerService;
@@ -290,7 +292,7 @@ class _FullPlayerState extends State<FullPlayer> {
                     ),
                   ),
                   for (final minutes in [15, 30, 45, 60])
-                    ListTile(
+                    InteractiveTile(
                       leading: const Icon(Icons.bedtime_outlined),
                       title: Text('$minutes minutes'),
                       onTap: () => select(
@@ -298,13 +300,13 @@ class _FullPlayerState extends State<FullPlayer> {
                       ),
                     ),
                   if (service.currentEpisode != null && !service.isLive)
-                    ListTile(
+                    InteractiveTile(
                       leading: const Icon(Icons.skip_next_outlined),
                       title: const Text('End of episode'),
                       onTap: () => select(service.setSleepTimerEndOfEpisode),
                     ),
                   if (service.sleepTimerRemaining != null)
-                    ListTile(
+                    InteractiveTile(
                       leading: const Icon(Icons.more_time),
                       title: const Text('+5 minutes'),
                       onTap: () => select(
@@ -314,7 +316,7 @@ class _FullPlayerState extends State<FullPlayer> {
                     ),
                   if (service.hasSleepTimer) ...[
                     const Divider(color: AppColors.outline),
-                    ListTile(
+                    InteractiveTile(
                       leading: const Icon(Icons.timer_off_outlined),
                       title: const Text('Turn off timer'),
                       iconColor: AppColors.error,
@@ -408,7 +410,7 @@ class _FullPlayerState extends State<FullPlayer> {
                       ),
                       itemBuilder: (context, index) {
                         final episode = queue[index];
-                        return ListTile(
+                        return InteractiveTile(
                           key: ValueKey(episode.id),
                           title: Text(
                             episode.title,
@@ -462,7 +464,7 @@ class _FullPlayerState extends State<FullPlayer> {
   Widget _menu({required bool archive, String? link}) {
     PopupMenuItem<VoidCallback> item(
             IconData icon, String label, VoidCallback action) =>
-        PopupMenuItem(
+        AppMenuItem(
             value: action,
             child: Row(children: [
               Icon(icon, size: 20),
@@ -470,6 +472,7 @@ class _FullPlayerState extends State<FullPlayer> {
               Flexible(child: Text(label)),
             ]));
     return PopupMenuButton<VoidCallback>(
+      style: const ButtonStyle(overlayColor: InteractionLayer.transparent),
       tooltip: 'Player options',
       icon: const Icon(Icons.more_horiz, color: AppColors.textPrimary),
       onSelected: (action) => action(),
@@ -540,18 +543,18 @@ class _FullPlayerState extends State<FullPlayer> {
       icon: const Icon(Icons.graphic_eq_rounded,
           size: 18, color: AppColors.onAir),
       label: const Text('Switch to live'),
-      style: OutlinedButton.styleFrom(
+      style: InteractionLayer.buttonStyle(InteractionLayer.row)
+          .merge(OutlinedButton.styleFrom(
         foregroundColor: AppColors.textPrimary,
         backgroundColor: AppColors.background.withValues(alpha: 0.19),
         side: BorderSide(color: AppColors.textPrimary.withValues(alpha: 0.5)),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         textStyle:
             Theme.of(context).textTheme.labelLarge?.copyWith(fontSize: 14),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         minimumSize: const Size(64, 34),
         visualDensity: VisualDensity.standard,
         tapTargetSize: MaterialTapTargetSize.padded,
-      ),
+      )),
     );
   }
 

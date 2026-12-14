@@ -20,6 +20,8 @@ class AppColors {
   static const Color surfaceOverlay = Color(0xFF3D3935);
 
   static const Color textPrimary = Color(0xFFFFF9ED);
+  static const Color hover = Color(0x14FFF9ED); // Paper white at 8%.
+  static const Color pressed = Color(0x24FFF9ED); // Paper white at 14%.
   static const Color textSecondary = Color(0xFFC4BFB7);
   static const Color textMuted = Color(0xFFA9A49D);
 
@@ -44,6 +46,7 @@ class AppSpacing {
 class AppRadii {
   static const double xs = 2;
   static const double sm = 6;
+  static const double control = 8;
   static const double md = 10;
   static const double lg = 16;
   static const double xl = 22;

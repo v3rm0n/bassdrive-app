@@ -5,6 +5,7 @@ import '../services/audio_player_service.dart';
 import '../services/download_service.dart';
 import '../services/storage_service.dart';
 import '../ui/theme/app_theme_tokens.dart';
+import '../ui/theme/interaction.dart';
 import '../widgets/action_strip.dart';
 import '../widgets/episode_list_item.dart';
 
@@ -202,7 +203,9 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                   valueListenable: widget.storageService.autoDownloadListenable,
                   builder: (context, enabled, _) => Material(
                     type: MaterialType.transparency,
-                    child: SwitchListTile(
+                    child: InteractionLayer(
+                        child: SwitchListTile(
+                      hoverColor: Colors.transparent,
                       value: enabled,
                       onChanged: widget.storageService.setAutoDownloadEnabled,
                       activeThumbColor: AppColors.onSignal,
@@ -213,7 +216,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                         'Auto-cache played episodes',
                         style: theme.textTheme.labelLarge,
                       ),
-                    ),
+                    )),
                   ),
                 ),
               ],

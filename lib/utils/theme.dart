@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../ui/theme/app_theme_tokens.dart';
 import '../ui/theme/component_theme_extensions.dart';
+import '../ui/theme/interaction.dart';
 
 class AppTheme {
   static ThemeData get darkTheme {
@@ -36,6 +37,11 @@ class AppTheme {
       borderRadius: BorderRadius.circular(AppRadii.md),
     );
 
+    const menuPadding = EdgeInsets.all(5);
+    const menuShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.all(Radius.circular(AppRadii.control + 5)),
+      side: BorderSide(color: AppColors.outlineStrong),
+    );
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
@@ -44,9 +50,11 @@ class AppTheme {
       primaryColor: AppColors.signal,
       colorScheme: colorScheme,
       textTheme: textTheme,
-      splashColor: AppColors.signalSurface,
+      splashFactory: NoSplash.splashFactory,
+      splashColor: Colors.transparent,
+      focusColor: Colors.transparent,
       highlightColor: Colors.transparent,
-      hoverColor: AppColors.surfaceRaised.withValues(alpha: 0.65),
+      hoverColor: AppColors.hover,
       appBarTheme: AppBarTheme(
         backgroundColor: AppColors.background,
         surfaceTintColor: Colors.transparent,
@@ -66,7 +74,12 @@ class AppTheme {
           side: const BorderSide(color: AppColors.outline),
         ),
       ),
+      iconButtonTheme: IconButtonThemeData(
+          style: InteractionLayer.buttonStyle(const CircleBorder())),
+      switchTheme:
+          const SwitchThemeData(overlayColor: InteractionLayer.transparent),
       listTileTheme: ListTileThemeData(
+        shape: InteractionLayer.row,
         iconColor: AppColors.textSecondary,
         titleTextStyle: textTheme.titleMedium,
         subtitleTextStyle: textTheme.bodySmall,
@@ -85,9 +98,11 @@ class AppTheme {
         ),
         dividerColor: AppColors.outline,
         labelPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-        overlayColor: WidgetStateProperty.all(AppColors.surfaceRaised),
+        splashBorderRadius: BorderRadius.circular(AppRadii.control),
+        overlayColor: InteractionLayer.transparent,
       ),
       inputDecorationTheme: InputDecorationTheme(
+        hoverColor: AppColors.hover,
         filled: true,
         fillColor: AppColors.surface,
         hintStyle: textTheme.bodyMedium?.copyWith(color: AppColors.textMuted),
@@ -107,7 +122,7 @@ class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadii.md),
-          borderSide: const BorderSide(color: AppColors.signal, width: 1.5),
+          borderSide: const BorderSide(color: AppColors.signal, width: 2),
         ),
       ),
       chipTheme: ChipThemeData(
@@ -152,7 +167,7 @@ class AppTheme {
         activeTrackColor: AppColors.signal,
         inactiveTrackColor: AppColors.outline,
         thumbColor: AppColors.signal,
-        overlayColor: AppColors.signalGlow,
+        overlayColor: Colors.transparent,
         trackHeight: 4,
         thumbShape: RoundSliderThumbShape(enabledThumbRadius: 7),
       ),
@@ -161,43 +176,43 @@ class AppTheme {
         linearTrackColor: AppColors.outline,
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
-        style: ElevatedButton.styleFrom(
+        style: InteractionLayer.buttonStyle(squareish, onSignal: true)
+            .merge(ElevatedButton.styleFrom(
           foregroundColor: AppColors.onSignal,
           backgroundColor: AppColors.signal,
           elevation: 0,
           minimumSize: const Size(64, 50),
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
           textStyle: textTheme.labelLarge,
-          shape: squareish,
-        ),
+        )),
       ),
       filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
+        style: InteractionLayer.buttonStyle(squareish, onSignal: true)
+            .merge(FilledButton.styleFrom(
           foregroundColor: AppColors.onSignal,
           backgroundColor: AppColors.signal,
           minimumSize: const Size(64, 50),
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
           textStyle: textTheme.labelLarge,
-          shape: squareish,
-        ),
+        )),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
+        style: InteractionLayer.buttonStyle(squareish)
+            .merge(OutlinedButton.styleFrom(
           foregroundColor: AppColors.textPrimary,
           backgroundColor: AppColors.surface,
           side: const BorderSide(color: AppColors.outlineStrong),
           minimumSize: const Size(64, 50),
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
           textStyle: textTheme.labelLarge,
-          shape: squareish,
-        ),
+        )),
       ),
       textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(
+        style:
+            InteractionLayer.buttonStyle(squareish).merge(TextButton.styleFrom(
           foregroundColor: AppColors.signal,
           textStyle: textTheme.labelLarge,
-          shape: squareish,
-        ),
+        )),
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: AppColors.surfaceRaised,
@@ -228,14 +243,19 @@ class AppTheme {
           side: const BorderSide(color: AppColors.outlineStrong),
         ),
       ),
+      menuTheme: const MenuThemeData(
+          style: MenuStyle(
+        padding: WidgetStatePropertyAll(menuPadding),
+        shape: WidgetStatePropertyAll(menuShape),
+        backgroundColor: WidgetStatePropertyAll(AppColors.surfaceRaised),
+        surfaceTintColor: InteractionLayer.transparent,
+      )),
       popupMenuTheme: PopupMenuThemeData(
+        menuPadding: menuPadding,
         color: AppColors.surfaceRaised,
         surfaceTintColor: Colors.transparent,
         textStyle: textTheme.bodyLarge,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadii.md),
-          side: const BorderSide(color: AppColors.outlineStrong),
-        ),
+        shape: menuShape,
       ),
       iconTheme: const IconThemeData(color: AppColors.textSecondary),
       extensions: <ThemeExtension<dynamic>>[

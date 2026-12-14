@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../ui/theme/app_theme_tokens.dart';
+import '../ui/theme/interaction.dart';
 
 /// Related commands share one surface. Compact rows also accept native
 /// controls such as PopupMenuButton so they retain their keyboard behaviour.
@@ -178,11 +179,10 @@ class StripAction extends StatelessWidget {
       enabled: onPressed != null,
       label: compact ? tooltip ?? label : null,
       selected: selected,
-      child: InkWell(
+      child: AppInkWell(
         onTap: onPressed,
-        borderRadius: BorderRadius.circular(AppRadii.md),
-        hoverColor: AppColors.surfaceOverlay,
-        focusColor: AppColors.signalSurface,
+        shape: compact ? const CircleBorder() : InteractionLayer.row,
+        inset: EdgeInsets.all(compact ? 4 : 2),
         child: ConstrainedBox(
           constraints: BoxConstraints(
               minHeight: stacked ? 62 : kMinInteractiveDimension,

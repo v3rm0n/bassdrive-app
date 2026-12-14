@@ -8,9 +8,11 @@ import '../services/download_service.dart';
 import '../services/storage_service.dart';
 import '../ui/player/player_hero_cover.dart';
 import '../ui/theme/app_theme_tokens.dart';
+import '../ui/theme/interaction.dart';
 import '../utils/copy_link.dart';
 import 'action_strip.dart';
 import 'episode_download_button.dart';
+import 'interactive_tile.dart';
 
 // Re-export DownloadType for convenience
 export '../services/download_service.dart' show DownloadType;
@@ -289,7 +291,8 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
 
     return Material(
       color: isCurrentEpisode ? AppColors.surface : Colors.transparent,
-      child: InkWell(
+      child: AppInkWell(
+        inset: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
         onTap: _playEpisode,
         child: Container(
           padding: const EdgeInsets.fromLTRB(
@@ -314,14 +317,16 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
                 (following ? 168 : 220) +
                     MediaQuery.textScalerOf(context).scale(112);
             final menu = PopupMenuButton<String>(
+              style:
+                  const ButtonStyle(overlayColor: InteractionLayer.transparent),
               tooltip: 'More options',
-              icon: const Icon(Icons.more_vert, size: 20),
-              iconColor: AppColors.textPrimary,
+              icon: const Icon(Icons.more_vert,
+                  size: 20, color: AppColors.textPrimary),
               padding: EdgeInsets.zero,
               onSelected: _handleMenuAction,
               itemBuilder: (context) => [
                 if (following) ...[
-                  PopupMenuItem(
+                  AppMenuItem(
                       value: 'favourite',
                       child: Text(_isFavourite
                           ? 'Remove from favourites'
@@ -334,9 +339,9 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
                             service:
                                 widget.downloadService ?? DownloadService())),
                 ],
-                const PopupMenuItem(value: 'next', child: Text('Play next')),
-                const PopupMenuItem(value: 'add', child: Text('Add to queue')),
-                const PopupMenuItem(
+                const AppMenuItem(value: 'next', child: Text('Play next')),
+                const AppMenuItem(value: 'add', child: Text('Add to queue')),
+                const AppMenuItem(
                   value: 'copy',
                   child: Row(
                     children: [

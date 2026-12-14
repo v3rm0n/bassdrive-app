@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme_tokens.dart';
+import '../theme/interaction.dart';
 
 class TrackMetaBlock extends StatelessWidget {
   const TrackMetaBlock({
@@ -84,10 +85,11 @@ class TrackMetaBlock extends StatelessWidget {
         else
           Tooltip(
               message: 'Open show archive',
-              child: InkWell(
+              child: AppInkWell(
                 onTap: onSubtitleTap,
                 child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    padding:
+                        const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
                       Flexible(child: byline),
                       const Icon(Icons.chevron_right_rounded,

@@ -4,6 +4,7 @@ import '../services/audio_player_service.dart';
 import '../ui/player/player_hero_cover.dart';
 import '../ui/player/volume_control.dart';
 import '../ui/theme/app_theme_tokens.dart';
+import '../ui/theme/interaction.dart';
 import '../utils/platform_utils.dart';
 
 /// Compact broadcast transport dock shown above bottom navigation (mobile)
@@ -64,7 +65,9 @@ class MiniPlayer extends StatelessWidget {
             borderRadius: BorderRadius.circular(14),
             clipBehavior: Clip.antiAlias,
             color: AppColors.surface,
-            child: InkWell(
+            child: AppInkWell(
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14)),
               onTap: onTap,
               child: Column(
                 mainAxisSize: MainAxisSize.min,

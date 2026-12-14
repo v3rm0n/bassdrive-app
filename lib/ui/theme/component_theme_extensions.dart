@@ -112,7 +112,7 @@ class NavigationChromeTheme extends ThemeExtension<NavigationChromeTheme> {
       prominentItemBackground: AppColors.surface,
       prominentItemBorder: AppColors.outline,
       activeGlow: AppColors.signalGlow,
-      itemRadius: AppRadii.sm,
+      itemRadius: AppRadii.control,
     );
   }
 

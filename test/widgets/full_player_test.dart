@@ -509,19 +509,35 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('When episode ends'), findsOneWidget);
-    final dropdown = find.byType(DropdownButton<EndOfEpisodeBehavior>);
+    final dropdown = find.byKey(const ValueKey('episode-end-menu'));
     expect(
         find.descendant(of: dropdown, matching: find.text('Stop')), findsOne);
     await tester.tap(dropdown);
     await tester.pumpAndSettle();
     expect(find.text('Next in show'), findsOneWidget);
     expect(find.text('Switch to live'), findsOneWidget);
+    final selected = find.widgetWithText(MenuItemButton, 'Stop');
+    expect(
+        find.descendant(
+            of: selected, matching: find.byIcon(Icons.check_rounded)),
+        findsOneWidget);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer();
+    await mouse.moveTo(tester.getCenter(find.text('Next in show')));
+    await tester.pumpAndSettle();
+    expect(storage.endOfEpisodeBehavior, EndOfEpisodeBehavior.stop);
+    expect(
+        find.descendant(
+            of: selected, matching: find.byIcon(Icons.check_rounded)),
+        findsOneWidget);
+    await mouse.removePointer();
     await tester.tap(find.text('Next in show'));
     await tester.pumpAndSettle();
 
     expect(storage.endOfEpisodeBehavior, EndOfEpisodeBehavior.nextInShow);
-    expect(tester.widget<DropdownButton<EndOfEpisodeBehavior>>(dropdown).value,
-        EndOfEpisodeBehavior.nextInShow);
+    expect(find.descendant(of: dropdown, matching: find.text('Next in show')),
+        findsOneWidget);
+    expect(find.text('Switch to live'), findsNothing);
   });
 
   testWidgets('sleep timer selects a preset, extends it, and turns it off',

@@ -11,6 +11,7 @@ import '../services/audio_player_service.dart';
 import '../services/storage_service.dart';
 import '../ui/player/player_hero_cover.dart';
 import '../ui/theme/app_theme_tokens.dart';
+import '../ui/theme/interaction.dart';
 import '../widgets/action_strip.dart';
 import '../widgets/archive_retry.dart';
 import '../widgets/episode_list_item.dart';
@@ -272,12 +273,25 @@ class _ArchiveScreenState extends State<ArchiveScreen>
                 labelStyle: theme.textTheme.labelLarge,
                 unselectedLabelStyle: theme.textTheme.labelLarge,
                 labelColor: AppColors.signal,
-                labelPadding: const EdgeInsets.symmetric(horizontal: 10),
+                labelPadding: EdgeInsets.zero,
+                indicatorPadding: const EdgeInsets.symmetric(horizontal: 10),
                 tabs: [
-                  const Tab(text: 'Following', height: 44),
-                  const Tab(text: 'Latest', height: 44),
-                  for (final day in days)
-                    Tab(text: day.substring(0, 3), height: 44),
+                  for (final name in [
+                    'Following',
+                    'Latest',
+                    for (final day in days) day.substring(0, 3)
+                  ])
+                    Builder(
+                        builder: (context) => InteractionLayer(
+                              focused: Focus.of(context).hasPrimaryFocus,
+                              inset: const EdgeInsets.symmetric(
+                                  horizontal: 2, vertical: 3),
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 10),
+                                child: Tab(text: name, height: 44),
+                              ),
+                            )),
                 ],
               ),
       ),
@@ -577,11 +591,13 @@ class _ArchiveScreenState extends State<ArchiveScreen>
                           Text('Could not play this episode. Try again.')));
                 },
           style: filled
-              ? IconButton.styleFrom(
-                  backgroundColor: AppColors.signal,
-                  foregroundColor: AppColors.onSignal,
-                  minimumSize: const Size.square(36),
-                  padding: const EdgeInsets.all(5))
+              ? InteractionLayer.buttonStyle(const CircleBorder(),
+                      onSignal: true)
+                  .merge(IconButton.styleFrom(
+                      backgroundColor: AppColors.signal,
+                      foregroundColor: AppColors.onSignal,
+                      minimumSize: const Size.square(36),
+                      padding: const EdgeInsets.all(5)))
               : null,
           icon: busy
               ? const SizedBox.square(
@@ -867,7 +883,9 @@ class _ContinueListeningCard extends StatelessWidget {
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(14),
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
+        child: AppInkWell(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           onTap: onTap,
           child: Padding(
               padding: const EdgeInsets.all(10),
@@ -927,7 +945,7 @@ class _FollowedShows extends StatelessWidget {
           child: Text('FOLLOWED SHOWS',
               style: AppTypography.kicker(color: AppColors.signal))),
       SizedBox(
-        height: 150 + MediaQuery.textScalerOf(context).scale(22),
+        height: 148 + MediaQuery.textScalerOf(context).scale(18),
         child: ScrollConfiguration(
           behavior: ScrollConfiguration.of(context).copyWith(dragDevices: {
             ...ScrollConfiguration.of(context).dragDevices,
@@ -935,7 +953,7 @@ class _FollowedShows extends StatelessWidget {
           }),
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
             itemCount: shows.length,
             separatorBuilder: (_, __) => const SizedBox(width: 8),
             itemBuilder: (context, index) {
@@ -946,17 +964,20 @@ class _FollowedShows extends StatelessWidget {
                 button: true,
                 label: show.name,
                 onLongPressHint: 'Open show details',
-                child: InkWell(
+                child: AppInkWell(
                   key: ValueKey('filter-${show.id}'),
                   onTap: () => onSelect(show),
                   onLongPress: () => onOpen(show),
-                  borderRadius: BorderRadius.circular(10),
-                  child: SizedBox(
-                      width: 126,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppRadii.md)),
+                  child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 6),
+                      width: 138,
                       child: Column(children: [
                         Stack(children: [
                           Container(
-                              padding: const EdgeInsets.all(4),
+                              padding: const EdgeInsets.all(2),
                               decoration: BoxDecoration(
                                   borderRadius: BorderRadius.circular(10),
                                   border: Border.all(
@@ -976,7 +997,7 @@ class _FollowedShows extends StatelessWidget {
                                     child: Icon(Icons.check_rounded,
                                         size: 16, color: AppColors.onSignal))),
                         ]),
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 4),
                         ExcludeSemantics(
                             child: Text(show.name.split(' - ').first,
                                 maxLines: 1,

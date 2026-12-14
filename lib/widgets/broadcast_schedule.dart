@@ -10,6 +10,7 @@ import '../models/show_index.dart';
 import '../services/storage_service.dart';
 import '../ui/player/player_hero_cover.dart';
 import '../ui/theme/app_theme_tokens.dart';
+import '../ui/theme/interaction.dart';
 import '../utils/copy_link.dart';
 import 'action_strip.dart';
 import 'listenable_selector.dart';
@@ -91,52 +92,60 @@ class _UpcomingBroadcastState extends State<UpcomingBroadcast> {
 
     return Padding(
       padding: const EdgeInsets.only(top: 18),
-      child: Tooltip(
-        message: widget.onTap != null ? 'Broadcast schedule' : '',
-        child: InkWell(
-          onTap: widget.onTap,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Divider(),
-            const SizedBox(height: 14),
-            Row(children: [
-              Expanded(
-                  child: Text(kickerLabel,
-                      style: AppTypography.kicker(
-                          color: AppColors.textSecondary))),
-              if (widget.onTap != null) ...[
-                Text('Schedule',
-                    style: Theme.of(context)
-                        .textTheme
-                        .labelLarge
-                        ?.copyWith(color: AppColors.signal)),
-                const Icon(Icons.chevron_right,
-                    color: AppColors.signal, size: 20),
-              ],
-            ]),
-            const SizedBox(height: 12),
-            Row(children: [
-              PlayerHeroCover(
-                name: match?.name ?? primary.name,
-                size: 48,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                    Text(showLabel,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleMedium),
-                    Text(timeMeta,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: accentColor,
-                            fontFeatures: AppTypography.tabular)),
-                  ])),
-            ]),
-          ]),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Divider(),
+        const SizedBox(height: 6),
+        Tooltip(
+          message: widget.onTap != null ? 'Broadcast schedule' : '',
+          child: AppInkWell(
+            onTap: widget.onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Row(children: [
+                  Expanded(
+                      child: Text(kickerLabel,
+                          style: AppTypography.kicker(
+                              color: AppColors.textSecondary))),
+                  if (widget.onTap != null) ...[
+                    Text('Schedule',
+                        style: Theme.of(context)
+                            .textTheme
+                            .labelLarge
+                            ?.copyWith(color: AppColors.signal)),
+                    const Icon(Icons.chevron_right,
+                        color: AppColors.signal, size: 20),
+                  ],
+                ]),
+                const SizedBox(height: 12),
+                Row(children: [
+                  PlayerHeroCover(
+                    name: match?.name ?? primary.name,
+                    size: 48,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                        Text(showLabel,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleMedium),
+                        Text(timeMeta,
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodySmall
+                                ?.copyWith(
+                                    color: accentColor,
+                                    fontFeatures: AppTypography.tabular)),
+                      ])),
+                ]),
+              ]),
+            ),
+          ),
         ),
-      ),
+      ]),
     );
   }
 }
@@ -378,8 +387,7 @@ class _BroadcastScheduleSheetState extends State<_BroadcastScheduleSheet> {
                 ),
                 IconButton(
                   tooltip: localizations.closeButtonTooltip,
-                  icon: const Icon(Icons.close),
-                  color: AppColors.textSecondary,
+                  icon: const Icon(Icons.close, color: AppColors.textSecondary),
                   onPressed: () => Navigator.pop(context),
                 ),
               ],
@@ -483,10 +491,10 @@ class _DaySelectorStrip extends StatelessWidget {
                   ),
                 ),
                 clipBehavior: Clip.antiAlias,
-                child: InkWell(
+                child: AppInkWell(
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppRadii.sm)),
                   onTap: () => onSelectDay(day),
-                  hoverColor: AppColors.surfaceRaised,
-                  splashColor: AppColors.signalSurface,
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(minWidth: 64),
                     child: Padding(
@@ -603,9 +611,10 @@ class _DaySectionBar extends StatelessWidget {
           ),
           if (showJumpToLive && onJumpToLive != null) ...[
             const SizedBox(width: AppSpacing.xs),
-            InkWell(
+            AppInkWell(
               onTap: onJumpToLive,
-              borderRadius: BorderRadius.circular(AppRadii.xs),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadii.xs)),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
@@ -930,9 +939,9 @@ class _ScheduledShowRow extends StatelessWidget {
             const SizedBox(width: AppSpacing.xxs),
             Center(
               child: IconButton(
-                icon: const Icon(Icons.link_rounded, size: 18),
+                icon: const Icon(Icons.link_rounded,
+                    size: 18, color: AppColors.textMuted),
                 tooltip: 'Copy show link',
-                color: AppColors.textMuted,
                 visualDensity: VisualDensity.compact,
                 onPressed: () => copyLink(
                   context,
@@ -968,10 +977,10 @@ class _ScheduledShowRow extends StatelessWidget {
             ),
           ),
           clipBehavior: Clip.antiAlias,
-          child: InkWell(
+          child: AppInkWell(
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppRadii.md)),
             onTap: onOpenArchive,
-            hoverColor: AppColors.surfaceOverlay.withValues(alpha: 0.5),
-            splashColor: AppColors.signalSurface,
             child: Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: AppSpacing.sm,
@@ -1003,10 +1012,9 @@ class _ScheduledShowRow extends StatelessWidget {
 
     return Material(
       color: Colors.transparent,
-      child: InkWell(
+      child: AppInkWell(
+        inset: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
         onTap: onOpenArchive,
-        hoverColor: AppColors.surfaceRaised.withValues(alpha: 0.5),
-        splashColor: AppColors.signalSurface,
         child: Container(
           padding: const EdgeInsets.symmetric(
             // Align artwork and titles with the inset live and up-next rows.

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme_tokens.dart';
+import '../theme/interaction.dart';
 import '../theme/component_theme_extensions.dart';
 import 'player_layout_scale.dart';
 import 'player_view_state.dart';
@@ -89,8 +90,9 @@ class _PrimaryControl extends StatelessWidget {
       child: Material(
         color: background,
         shape: const CircleBorder(),
-        child: InkWell(
-          customBorder: const CircleBorder(),
+        child: AppInkWell(
+          shape: const CircleBorder(),
+          onSignal: true,
           onTap: onPressed,
           child: Semantics(
             button: true,
@@ -150,8 +152,8 @@ class _SecondaryControl extends StatelessWidget {
         child: Material(
           color: AppColors.surface,
           shape: CircleBorder(side: BorderSide(color: borderColor, width: 1.5)),
-          child: InkWell(
-            customBorder: const CircleBorder(),
+          child: AppInkWell(
+            shape: const CircleBorder(),
             onTap: onPressed,
             child: Icon(icon, color: iconColor, size: size * 0.46),
           ),

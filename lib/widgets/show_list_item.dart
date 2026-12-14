@@ -4,6 +4,7 @@ import '../models/episode.dart';
 import '../models/show.dart';
 import '../ui/player/player_hero_cover.dart';
 import '../ui/theme/app_theme_tokens.dart';
+import '../ui/theme/interaction.dart';
 import 'action_strip.dart';
 
 class ShowListItem extends StatelessWidget {
@@ -50,7 +51,8 @@ class ShowListItem extends StatelessWidget {
     ];
     return Material(
       color: Colors.transparent,
-      child: InkWell(
+      child: AppInkWell(
+        inset: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),

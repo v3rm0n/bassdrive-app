@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme_tokens.dart';
+import '../theme/interaction.dart';
 import 'player_layout_scale.dart';
 import 'player_view_state.dart';
 
@@ -52,32 +53,35 @@ class _TimelineProgressRowState extends State<TimelineProgressRow> {
 
     return Column(
       children: [
-        Slider(
-          value: current,
-          max: max,
-          onChangeStart: widget.viewState.canSeek
-              ? (value) {
-                  setState(() {
-                    _dragValue = value;
-                  });
-                }
-              : null,
-          onChanged: widget.viewState.canSeek
-              ? (value) {
-                  setState(() {
-                    _dragValue = value;
-                  });
-                }
-              : null,
-          onChangeEnd: widget.viewState.canSeek
-              ? (value) {
-                  widget.onSeek(Duration(milliseconds: value.toInt()));
-                  setState(() {
-                    _dragValue = null;
-                  });
-                }
-              : null,
-        ),
+        InteractionLayer(
+            states:
+                widget.viewState.canSeek ? null : const {WidgetState.disabled},
+            child: Slider(
+              value: current,
+              max: max,
+              onChangeStart: widget.viewState.canSeek
+                  ? (value) {
+                      setState(() {
+                        _dragValue = value;
+                      });
+                    }
+                  : null,
+              onChanged: widget.viewState.canSeek
+                  ? (value) {
+                      setState(() {
+                        _dragValue = value;
+                      });
+                    }
+                  : null,
+              onChangeEnd: widget.viewState.canSeek
+                  ? (value) {
+                      widget.onSeek(Duration(milliseconds: value.toInt()));
+                      setState(() {
+                        _dragValue = null;
+                      });
+                    }
+                  : null,
+            )),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
           child: Row(

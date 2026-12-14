@@ -673,21 +673,21 @@ class _HomeScreenState extends State<HomeScreen> {
       content: content,
       sidePlayer: split ? player : null,
       sidebarActions: [
-        ListTile(
-          leading: const Icon(Icons.bookmarks_outlined),
-          title: const Text('Moments'),
+        SidebarAction(
+          icon: Icons.bookmarks_outlined,
+          label: 'Moments',
           onTap: () => player.openMoments(context),
         ),
         if (player.schedule.isNotEmpty)
-          ListTile(
-            leading: const Icon(Icons.calendar_month_outlined),
-            title: const Text('Schedule'),
+          SidebarAction(
+            icon: Icons.calendar_month_outlined,
+            label: 'Schedule',
             onTap: () => player.openBroadcastSchedule(context),
           ),
         const Divider(height: 24),
-        ListTile(
-          leading: const Icon(Icons.settings_outlined),
-          title: const Text('Settings'),
+        SidebarAction(
+          icon: Icons.settings_outlined,
+          label: 'Settings',
           onTap: () =>
               showSettingsSheet(context, storageService: _storageService),
         ),

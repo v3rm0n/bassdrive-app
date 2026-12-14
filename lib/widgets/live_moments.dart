@@ -7,6 +7,7 @@ import '../services/audio_player_service.dart';
 import '../services/storage_service.dart';
 import '../ui/theme/app_theme_tokens.dart';
 import 'action_strip.dart';
+import 'interactive_tile.dart';
 
 Future<void> editNote(
     BuildContext context, StorageService storage, LiveMoment moment) async {
@@ -95,7 +96,7 @@ class _LiveMomentsState extends State<LiveMoments> {
                                 itemCount: options.length,
                                 itemBuilder: (context, i) {
                                   final e = options[i];
-                                  return ListTile(
+                                  return InteractiveTile(
                                       title: Text(e.show),
                                       subtitle: Text(e.displayName),
                                       leading: suggested.contains(e)

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../services/audio_player_service.dart';
 import '../theme/app_theme_tokens.dart';
+import '../theme/interaction.dart';
 
 class VolumeControl extends StatelessWidget {
   const VolumeControl({super.key, required this.playerService});
@@ -25,8 +26,9 @@ class VolumeControl extends StatelessWidget {
       final compact = bounds.maxWidth < 240;
       return Row(children: [
         IconButton(
-          icon: Icon(icon, size: compact ? 18 : 21),
-          color: volume == 0 ? AppColors.signal : AppColors.textSecondary,
+          icon: Icon(icon,
+              size: compact ? 18 : 21,
+              color: volume == 0 ? AppColors.signal : AppColors.textSecondary),
           tooltip: player.isMuted ? 'Unmute' : 'Mute',
           visualDensity: VisualDensity.compact,
           padding: EdgeInsets.zero,
@@ -43,10 +45,10 @@ class VolumeControl extends StatelessWidget {
               activeTrackColor: AppColors.signal,
               inactiveTrackColor: AppColors.outlineStrong,
               thumbShape: SliderComponentShape.noThumb,
-              overlayColor: AppColors.signalSurface,
               overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
             ),
-            child: Semantics(
+            child: InteractionLayer(
+                child: Semantics(
               label: 'Volume',
               child: SizedBox(
                 height: 44,
@@ -55,7 +57,7 @@ class VolumeControl extends StatelessWidget {
                         volume: volume, onChanged: player.setVolume)
                     : Slider(value: volume, onChanged: player.setVolume),
               ),
-            ),
+            )),
           ),
         ),
         if (!compact) ...[

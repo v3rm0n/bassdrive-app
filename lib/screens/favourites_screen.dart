@@ -7,6 +7,7 @@ import '../models/show_index.dart';
 import '../services/audio_player_service.dart';
 import '../services/storage_service.dart';
 import '../ui/theme/app_theme_tokens.dart';
+import '../ui/theme/interaction.dart';
 import '../widgets/action_strip.dart';
 import '../widgets/archive_retry.dart';
 import '../widgets/episode_list_item.dart';
@@ -438,8 +439,9 @@ class _FilterPill extends StatelessWidget {
     return Material(
       color: isSelected ? AppColors.signal : AppColors.surface,
       borderRadius: BorderRadius.circular(AppRadii.sm),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(AppRadii.sm),
+      child: AppInkWell(
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadii.sm)),
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
