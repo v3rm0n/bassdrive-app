@@ -357,6 +357,7 @@ class _ArchiveScreenState extends State<ArchiveScreen>
                       encodedUrl: item.episodeId,
                     );
                 return _ContinueListeningCard(
+                  show: _index.shows[episode.show],
                   episode: episode,
                   progress: item,
                   onTap: () {
@@ -532,6 +533,7 @@ class _ArchiveScreenState extends State<ArchiveScreen>
             final show = _index.shows[episode.show] ??
                 Show(name: episode.show, episodes: [episode]);
             return ShowListItem(
+              storageService: widget.storageService,
               key: ValueKey(episode.id),
               show: show,
               recording: episode,
@@ -623,7 +625,7 @@ class _ArchiveScreenState extends State<ArchiveScreen>
                   return _buildSectionHeader('LATEST FROM YOUR SHOWS');
                 }
                 return _buildEpisodeRow(latestEpisodes[index - headerCount],
-                    withArtwork: true);
+                    feed: true);
               },
             ),
             loadAllDays: true,
@@ -725,7 +727,7 @@ class _ArchiveScreenState extends State<ArchiveScreen>
     );
   }
 
-  Widget _buildEpisodeRow(Episode episode, {bool withArtwork = false}) {
+  Widget _buildEpisodeRow(Episode episode, {bool feed = false}) {
     return EpisodeListItem(
       key: ValueKey(episode.id),
       episode: episode,
@@ -734,13 +736,14 @@ class _ArchiveScreenState extends State<ArchiveScreen>
       storageService: widget.storageService,
       onOpenPlayer: widget.onPlayEpisode,
       showShowName: true,
-      withArtwork: withArtwork,
+      feed: feed,
     );
   }
 
   Widget _buildShowRow(Show show, {String? dayLabel}) {
     final latest = _index.shows[show.id] ?? show;
     return ShowListItem(
+      storageService: widget.storageService,
       show: latest,
       playback: latest.episodes.isEmpty
           ? null
@@ -777,7 +780,9 @@ class _ArchiveScreenState extends State<ArchiveScreen>
 }
 
 class _ContinueListeningCard extends StatelessWidget {
+  final Show? show;
   const _ContinueListeningCard({
+    required this.show,
     required this.episode,
     required this.progress,
     required this.onTap,
@@ -807,7 +812,8 @@ class _ContinueListeningCard extends StatelessWidget {
           child: Padding(
               padding: const EdgeInsets.all(10),
               child: Row(children: [
-                PlayerHeroCover(name: episode.show, size: 54),
+                PlayerHeroCover(
+                    name: episode.show, episode: episode, show: show, size: 54),
                 const SizedBox(width: 12),
                 Expanded(
                     child: Column(

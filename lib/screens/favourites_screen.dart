@@ -354,7 +354,7 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
                                       playerService: widget.playerService,
                                       storageService: widget.storageService,
                                       onOpenPlayer: widget.onPlayEpisode,
-                                      withArtwork: true,
+                                      feed: true,
                                     );
                                   },
                                 ),

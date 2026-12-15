@@ -11,6 +11,7 @@ class MainFlutterWindow: NSWindow {
     titlebarSeparatorStyle = .none
     appearance = NSAppearance(named: .darkAqua)
     self.contentViewController = flutterViewController
+    contentMinSize = NSSize(width: 400, height: 560)
     self.setFrame(windowFrame, display: true)
 
     RegisterGeneratedPlugins(registry: flutterViewController)

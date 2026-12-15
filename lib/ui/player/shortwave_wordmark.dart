@@ -85,17 +85,46 @@ class _ShortwaveWordmarkState extends State<ShortwaveWordmark>
   }
 }
 
+/// Scale the bars and lettering together as part of the episode artwork.
+class PlayedWordmark extends StatelessWidget {
+  const PlayedWordmark({super.key});
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+        child: FittedBox(
+          fit: BoxFit.fill,
+          child: Transform(
+            alignment: Alignment.center,
+            transform: Matrix4.skewX(-.14),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              CustomPaint(
+                  size: const Size(18, 20),
+                  painter: _Levels(null, AppColors.signal)),
+              const SizedBox(width: 3),
+              Text('PLAYED',
+                  textScaler: TextScaler.noScaling,
+                  style: AppTypography.display(
+                      size: 21, weight: FontWeight.w900, letterSpacing: .25)),
+            ]),
+          ),
+        ),
+      );
+}
+
 class _Levels extends CustomPainter {
   _Levels(this.beat, this.color) : super(repaint: beat);
-  final Animation<double> beat;
+  final Animation<double>? beat;
   final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()..color = color;
+    final phase = beat?.value;
     for (var i = 0; i < 5; i++) {
       final rest = 1 - (i - 2).abs() * .32;
-      final level = rest * (.84 + .16 * math.cos(beat.value * math.pi * 2 + i));
+      final level = phase == null
+          ? rest
+          : rest * (.84 + .16 * math.cos(phase * math.pi * 2 + i));
       canvas.drawRect(
           Rect.fromCenter(
             center: Offset((i + .5) * size.width / 5, size.height / 2),

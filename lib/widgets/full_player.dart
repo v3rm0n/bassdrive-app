@@ -19,6 +19,8 @@ import '../utils/platform_utils.dart';
 import 'action_strip.dart';
 import 'broadcast_schedule.dart';
 import 'episode_download_button.dart';
+import 'played_badge.dart';
+import 'played_menu_item.dart';
 import 'live_moments.dart';
 import 'settings_sheet.dart';
 import 'interactive_tile.dart';
@@ -417,11 +419,16 @@ class _FullPlayerState extends State<FullPlayer> {
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          subtitle: Text(
-                            episode.show,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                          subtitle: Row(children: [
+                            Flexible(
+                                child: Text(episode.show,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis)),
+                            EpisodePlayedBadge(
+                                episode: episode,
+                                storage: storage,
+                                style: PlayedStyle.compact),
+                          ]),
                           onTap: () => player.playQueuedAt(index),
                           leading: ReorderableDragStartListener(
                             index: index,
@@ -461,7 +468,7 @@ class _FullPlayerState extends State<FullPlayer> {
     );
   }
 
-  Widget _menu({required bool archive, String? link}) {
+  Widget _menu({Episode? episode, String? link}) {
     PopupMenuItem<VoidCallback> item(
             IconData icon, String label, VoidCallback action) =>
         AppMenuItem(
@@ -477,6 +484,8 @@ class _FullPlayerState extends State<FullPlayer> {
       icon: const Icon(Icons.more_horiz, color: AppColors.textPrimary),
       onSelected: (action) => action(),
       itemBuilder: (_) => [
+        if (episode != null)
+          playedMenuItem<VoidCallback>(context, widget.storageService, episode),
         if (widget.showIndex != null)
           item(Icons.bookmarks_outlined, 'Saved moments',
               () => widget.openMoments(context)),
@@ -491,7 +500,7 @@ class _FullPlayerState extends State<FullPlayer> {
               'Copy link',
               () => copyLink(context, link,
                   successMessage:
-                      archive ? 'Episode link copied' : 'Link copied')),
+                      episode != null ? 'Episode link copied' : 'Link copied')),
         item(
             Icons.settings_outlined,
             'Settings',
@@ -566,8 +575,21 @@ class _FullPlayerState extends State<FullPlayer> {
       SizedBox(
         height: height + top,
         width: double.infinity,
-        child: PlayerHeroCover(name: state.coverName, topInset: top),
+        child: PlayerHeroCover(
+            name: state.coverName,
+            episode: episode,
+            show: widget.showIndex?.value.shows[episode?.show],
+            topInset: top),
       ),
+      if (episode != null)
+        Positioned(
+          right: 16,
+          bottom: 12,
+          child: EpisodePlayedBadge(
+              episode: episode,
+              storage: widget.storageService,
+              style: PlayedStyle.poster),
+        ),
       SafeArea(
         bottom: false,
         minimum: const EdgeInsets.only(top: 6),
@@ -596,8 +618,7 @@ class _FullPlayerState extends State<FullPlayer> {
             else if (player.isReconnecting)
               const Flexible(child: Text('Reconnecting…')),
             if (!widget.showWordmark && episode == null) const Spacer(),
-            _menu(
-                archive: episode != null, link: episode?.streamUrl ?? liveUrl),
+            _menu(episode: episode, link: episode?.streamUrl ?? liveUrl),
           ]),
         ),
       ),
@@ -641,7 +662,6 @@ class _FullPlayerState extends State<FullPlayer> {
               final top = MediaQuery.paddingOf(context).top;
               final scale = PlayerLayoutScale.forViewport(
                   bounds.maxWidth, bounds.maxHeight - top);
-              final compact = scale.compact;
               final artHeight = scale.posterHeight(archive: episode != null);
               final transport = TransportCluster(
                 viewState: state,
@@ -663,7 +683,7 @@ class _FullPlayerState extends State<FullPlayer> {
                           top: false,
                           child: Padding(
                             padding: EdgeInsets.fromLTRB(
-                                20, compact ? 4 : 12, 20, 16),
+                                20, scale.metadataTopSpacing, 20, 16),
                             child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
@@ -692,7 +712,7 @@ class _FullPlayerState extends State<FullPlayer> {
                                             fit: BoxFit.scaleDown,
                                             child: transport)),
                                   ],
-                                  SizedBox(height: compact ? 10 : 20),
+                                  SizedBox(height: scale.actionsTopSpacing),
                                   _actions(episode),
                                   if (player.hasSleepTimer)
                                     Align(

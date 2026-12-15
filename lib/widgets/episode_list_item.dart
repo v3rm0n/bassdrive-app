@@ -14,6 +14,8 @@ import 'action_strip.dart';
 import 'episode_download_button.dart';
 import 'episode_play_button.dart';
 import 'interactive_tile.dart';
+import 'played_badge.dart';
+import 'played_menu_item.dart';
 
 // Re-export DownloadType for convenience
 export '../services/download_service.dart' show DownloadType;
@@ -24,8 +26,8 @@ class EpisodeListItem extends StatefulWidget {
   final AudioPlayerService playerService;
   final StorageService storageService;
   final VoidCallback? onOpenPlayer;
-  final Widget? trailing;
-  final bool withArtwork;
+  final List<Widget>? trailingActions;
+  final bool feed;
   final String? detail;
   final DownloadService? downloadService;
 
@@ -39,8 +41,8 @@ class EpisodeListItem extends StatefulWidget {
     required this.playerService,
     required this.storageService,
     this.onOpenPlayer,
-    this.trailing,
-    this.withArtwork = false,
+    this.trailingActions,
+    this.feed = false,
     this.detail,
     this.downloadService,
     this.showShowName = true,
@@ -153,8 +155,8 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
       return;
     }
     if (action == 'download') {
-      downloadEpisodeWithFeedback(context, widget.episode,
-          widget.downloadService ?? DownloadService());
+      downloadEpisodeWithFeedback(
+          context, widget.episode, widget.downloadService ?? DownloadService());
       return;
     }
     if (action == 'copy') {
@@ -178,64 +180,6 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
         content: Text(playNext ? 'Playing next' : 'Added to Up Next'),
         duration: const Duration(seconds: 2),
       ));
-  }
-
-  Widget _leading({
-    required bool isCurrentEpisode,
-    required bool isPlaying,
-    required bool isCompleted,
-  }) {
-    final date = widget.episode.date;
-    final Widget child;
-    if (isPlaying) {
-      child = const Icon(Icons.graphic_eq_rounded, color: AppColors.signal);
-    } else if (date != null) {
-      child = Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Text(
-            '${date.day}',
-            style: AppTypography.display(
-              size: 22,
-              height: 0.95,
-              color: isCurrentEpisode
-                  ? AppColors.signal
-                  : (isCompleted ? AppColors.textMuted : AppColors.textPrimary),
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            '${Episode.monthNames[date.month - 1].substring(0, 3).toUpperCase()} '
-            "'${(date.year % 100).toString().padLeft(2, '0')}",
-            style: AppTypography.kicker(
-              size: 9.5,
-              letterSpacing: 0.5,
-              color: isCurrentEpisode ? AppColors.signal : AppColors.textMuted,
-            ),
-          ),
-        ],
-      );
-    } else {
-      child = Icon(
-        Icons.music_note_rounded,
-        color: isCurrentEpisode ? AppColors.signal : AppColors.textMuted,
-      );
-    }
-
-    return Container(
-      width: 52,
-      height: 52,
-      decoration: BoxDecoration(
-        color: isCurrentEpisode
-            ? AppColors.signalSurface
-            : AppColors.surfaceRaised,
-        borderRadius: BorderRadius.circular(AppRadii.sm),
-        border: Border.all(
-          color: isCurrentEpisode ? AppColors.signal : AppColors.outline,
-        ),
-      ),
-      child: Center(child: FittedBox(fit: BoxFit.scaleDown, child: child)),
-    );
   }
 
   @override
@@ -262,7 +206,8 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
       progress = _isLoading ? null : _progress;
     }
 
-    final isCompleted = progress?.isCompleted ?? false;
+    // Live position replaces the checkpoint during a replay, but completion persists.
+    final isCompleted = _progress?.isCompleted ?? false;
     final hasProgress =
         progress != null && progress.position > Duration.zero && !isCompleted;
     final progressPercentage =
@@ -271,15 +216,17 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
             : 0.0;
 
     final episode = widget.episode;
-    final withArtwork = widget.withArtwork;
+    // Following and Favourites use a compact play menu. Show details keep
+    // the full title, aired date and direct favourite and download actions.
+    final isFeed = widget.feed;
     final parts = episode.show.split(' - ');
     final repeats =
         episode.title == episode.show || episode.title == parts.join(' with ');
-    final title = withArtwork && repeats ? parts.first : episode.title;
+    final title = isFeed && repeats ? parts.first : episode.title;
     final dateLabel = episode.dateLabel;
     final date = episode.date;
     const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    final aired = !withArtwork || date == null
+    final aired = !widget.showShowName || date == null
         ? null
         : [
             '${weekdays[date.weekday - 1]}, ${date.day} ${Episode.monthNames[date.month - 1].substring(0, 3)} ${date.year}',
@@ -287,10 +234,9 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
           ].join(' · ');
     final notes = [
       if (widget.detail != null) widget.detail!,
-      if (withArtwork && repeats && parts.length > 1) parts.skip(1).join(' - '),
-      if (widget.showShowName && !(withArtwork && repeats)) episode.show,
+      if (isFeed && repeats && parts.length > 1) parts.skip(1).join(' - '),
+      if (widget.showShowName && !(isFeed && repeats)) episode.show,
       if (!widget.showShowName && dateLabel != null) 'Aired $dateLabel',
-      if (isCompleted) 'Played',
       if (hasProgress && progressPercentage > 0)
         '${(progressPercentage * 100).toInt()}% played',
     ];
@@ -320,7 +266,7 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
             // Reserve room for the title beside three 48px controls. On small
             // screens the commands can sit below it without shrinking targets.
             final below = bounds.maxWidth <
-                (withArtwork ? 168 : 220) +
+                (isFeed ? 168 : 220) +
                     MediaQuery.textScalerOf(context).scale(112);
             final menu = PopupMenuButton<String>(
               style:
@@ -331,7 +277,7 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
               padding: EdgeInsets.zero,
               onSelected: _handleMenuAction,
               itemBuilder: (context) => [
-                if (withArtwork) ...[
+                if (isFeed) ...[
                   AppMenuItem(
                       value: 'favourite',
                       child: Text(_isFavourite
@@ -342,6 +288,7 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
                         episode: episode,
                         service: widget.downloadService ?? DownloadService()),
                 ],
+                playedMenuItem<String>(context, widget.storageService, episode),
                 const AppMenuItem(value: 'next', child: Text('Play next')),
                 const AppMenuItem(value: 'add', child: Text('Add to queue')),
                 const AppMenuItem(
@@ -356,7 +303,7 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
                 ),
               ],
             );
-            final actions = withArtwork
+            final actions = isFeed
                 ? Row(mainAxisSize: MainAxisSize.min, children: [
                     EpisodePlayButton(
                         player: widget.playerService,
@@ -365,10 +312,12 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
                         filled: true),
                     menu
                   ])
-                : widget.trailing ??
-                    ActionStrip.compact(
-                      raised: isCurrentEpisode,
-                      children: [
+                : ActionStrip.compact(
+                    raised: isCurrentEpisode,
+                    children: [
+                      if (widget.trailingActions != null)
+                        ...widget.trailingActions!
+                      else ...[
                         StripAction(
                           icon: Icon(_isFavourite
                               ? Icons.favorite
@@ -385,18 +334,28 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
                             service:
                                 widget.downloadService ?? DownloadService(),
                           ),
-                        menu,
                       ],
-                    );
+                      menu,
+                    ],
+                  );
             final metadata = Row(children: [
-              if (withArtwork)
-                PlayerHeroCover(name: episode.show, size: 60)
-              else
-                _leading(
-                  isCurrentEpisode: isCurrentEpisode,
-                  isPlaying: isCurrentlyPlaying,
-                  isCompleted: isCompleted,
-                ),
+              PlayedOverlay(
+                  badge: isCompleted
+                      ? const PlayedBadge(style: PlayedStyle.cover)
+                      : null,
+                  child: Stack(alignment: Alignment.center, children: [
+                    PlayerHeroCover(
+                        name: episode.show,
+                        episode: episode,
+                        show: widget.show,
+                        size: isFeed ? 60 : 52),
+                    if (!isFeed && isCurrentlyPlaying)
+                      const Icon(Icons.graphic_eq_rounded,
+                          color: AppColors.signal,
+                          shadows: [
+                            Shadow(blurRadius: 4, color: Colors.black87)
+                          ]),
+                  ])),
               const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: Column(
@@ -423,11 +382,11 @@ class _EpisodeListItemState extends State<EpisodeListItem> {
                               ? AppColors.textSecondary
                               : AppColors.textMuted,
                         ),
-                        maxLines: 1,
+                        maxLines: widget.showShowName ? 1 : 2,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ],
-                    if (withArtwork && aired != null)
+                    if (aired != null)
                       Text(aired,
                           style: theme.textTheme.bodySmall
                               ?.copyWith(color: AppColors.textSecondary)),

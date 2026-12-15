@@ -19,6 +19,37 @@ void main() {
     await storage.initialize();
   });
 
+  test('marking unplayed removes the checkpoint and completion on both devices',
+      () async {
+    await storage.linkSync('test', []);
+    await storage.saveProgress(ListeningProgress(
+      episodeId: 'mix',
+      episodeName: 'Mix',
+      showName: 'Show',
+      position: const Duration(minutes: 59),
+      lastPlayed: DateTime.now(),
+    ));
+    await storage.markEpisodeCompleted('mix');
+    final original = storage.syncState!.records.values.toList();
+    await storage.markEpisodeUnplayed('mix');
+    await storage.initialize();
+    expect(await storage.getProgress('mix'), isNull);
+    final changes = storage.syncState!.records;
+    for (final key in ['completed:mix', 'progress:mix']) {
+      expect(changes[key]!.value, isNull);
+      expect(storage.syncState!.pending, contains(key));
+    }
+
+    SharedPreferences.setMockInitialValues({});
+    await storage.initialize();
+    await storage.linkSync('test', original);
+    expect((await storage.getProgress('mix'))!.isCompleted, isTrue);
+    await storage.mergeSync(storage.syncState!.device,
+        {'relay': changes.values.toList()}, {'relay'});
+    expect(await storage.getProgress('mix'), isNull);
+    expect(await storage.isEpisodeCompleted('mix'), isFalse);
+  });
+
   test('three words recreate the same signing and encryption keys', () async {
     final words = await generateSyncPhrase();
     expect(words.split(' '), hasLength(3));

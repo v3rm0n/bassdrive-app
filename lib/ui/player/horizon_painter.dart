@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme_tokens.dart';
 import 'show_art.dart';
 
+part 'episode_landscapes.dart';
+
 class HorizonPainter extends CustomPainter {
   const HorizonPainter(this.art, this.thumbnail, this.topInset);
 
@@ -34,14 +36,18 @@ class HorizonPainter extends CustomPainter {
     canvas.save();
     canvas.clipRect(bounds);
     canvas.translate(0, topInset);
-    canvas.scale(size.width / 1000, height / 1000);
+    // The original scenes stretch the landscape and correct the sun. The
+    // newer ones extend the sides of a fixed-height scene on wide screens.
+    final width = art.scene.isOriginal ? 1000.0 : 1000 * size.width / height;
+    canvas.scale(size.width / width, height / 1000);
     if (art.seed.isOdd) {
-      canvas.translate(1000, 0);
+      canvas.translate(width, 0);
       canvas.scale(-1, 1);
     }
     // Scene coordinates start below the notch. The sky extends above that
     // origin so the status bar doesn't cut off the stars or aurora.
-    final scene = _Scene(canvas, art, thumbnail, height / size.width,
+    final scene = _Scene(canvas, art, thumbnail,
+        art.scene.isOriginal ? height / size.width : 1, width,
         skyTop: -1000 * topInset / height);
     switch (art.scene) {
       case Horizon.city:
@@ -56,6 +62,22 @@ class HorizonPainter extends CustomPainter {
         scene.orbit();
       case Horizon.canyon:
         scene.canyon();
+      case Horizon.relayRidge:
+        scene.relayRidge();
+      case Horizon.iceFloe:
+        scene.iceFloe();
+      case Horizon.nightDrive:
+        scene.nightDrive();
+      case Horizon.moonfall:
+        scene.moonfall();
+      case Horizon.crossing:
+        scene.crossing();
+      case Horizon.eclipse:
+        scene.eclipse();
+      case Horizon.updraft:
+        scene.updraft();
+      case Horizon.deepCurrent:
+        scene.deepCurrent();
     }
     canvas.restore();
 
@@ -83,12 +105,14 @@ class HorizonPainter extends CustomPainter {
   @override
   bool shouldRepaint(HorizonPainter old) =>
       old.art.seed != art.seed ||
+      old.art.scene != art.scene ||
+      old.art.palette != art.palette ||
       old.thumbnail != thumbnail ||
       old.topInset != topInset;
 }
 
 class _Scene {
-  _Scene(this.canvas, ShowArt art, this.small, this.aspect,
+  _Scene(this.canvas, ShowArt art, this.small, this.aspect, this.width,
       {required this.skyTop})
       : p = art.palette,
         random = Random(art.seed);
@@ -98,6 +122,7 @@ class _Scene {
   final Random random;
   final bool small;
   final double aspect;
+  final double width;
   final double skyTop;
   final _paint = Paint();
 
@@ -150,7 +175,7 @@ class _Scene {
   void stars() {
     if (small) return;
     for (var i = 0; i < 115; i++) {
-      final x = between(0, 1000), y = between(skyTop, 480);
+      final x = between(0, width), y = between(skyTop, 480);
       final r = between(.6, 2.4);
       canvas.drawCircle(Offset(x, y), r, fill(p.sun.withAlpha(180)));
       if (i % 18 == 0) {
@@ -183,7 +208,7 @@ class _Scene {
     final count = small ? 64 : 260;
     var noise = 0.0;
     for (var i = 0; i <= count; i++) {
-      final x = i * 1000.0 / count;
+      final x = i * width / count;
       if (rough > 0) noise = noise * .91 + between(-rough, rough);
       final v = y(x) + noise;
       if (i == 0) {
@@ -201,18 +226,22 @@ class _Scene {
     if (rim != null) canvas.drawPath(edge, stroke(rim, small ? 12 : 5));
     canvas.drawPath(
         edge
-          ..lineTo(1000, 1000)
+          ..lineTo(width, 1000)
           ..lineTo(0, 1000)
           ..close(),
         fill(color));
   }
 
   void water(double y, double x, double spread) {
-    canvas.drawRect(Rect.fromLTRB(0, y, 1000, 1000),
+    canvas.drawRect(Rect.fromLTRB(0, y, width, 1000),
         gradient(y, 950, [p.sky, p.mid, p.ink]));
     if (!small) {
       for (var i = 0; i < 220; i++) {
-        rect(between(0, 1000), between(y, 960), between(10, 110), between(1, 4),
+        rect(
+            between(0, width),
+            between(y, 960),
+            between(10, 110),
+            between(1, 4),
             i.isEven ? p.ink.withAlpha(50) : p.glow.withAlpha(45));
       }
     }

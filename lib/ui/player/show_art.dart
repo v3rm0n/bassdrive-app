@@ -1,6 +1,27 @@
 import 'dart:ui';
 
-enum Horizon { coast, aurora, dunes, city, canyon, orbit }
+import '../../models/episode.dart';
+import '../../models/show.dart';
+
+enum Horizon {
+  coast,
+  aurora,
+  dunes,
+  city,
+  canyon,
+  orbit,
+  relayRidge,
+  iceFloe,
+  nightDrive,
+  moonfall,
+  crossing,
+  eclipse,
+  updraft,
+  deepCurrent;
+
+  // New scenes are appended after the six original show covers.
+  bool get isOriginal => index < relayRidge.index;
+}
 
 /// Each palette runs from foreground shadow to the brightest sunlight.
 /// These indices are part of the stable assignment for existing shows.
@@ -105,24 +126,91 @@ enum SunsetPalette {
 /// Keep the same cover for archive bylines and live metadata. Avoid hashCode
 /// and a shared random sequence so order, restarts and platform don't matter.
 class ShowArt {
-  ShowArt.forName(String name) : seed = _seed(name);
+  const ShowArt._(this.seed, this.scene, this.palette);
 
   final int seed;
+  final Horizon scene;
+  final SunsetPalette palette;
 
   static final _byline = RegExp(r'\s+(?:-|with|(?:[–—]\s+)?hosted\s+by)\s+');
 
-  static int _seed(String name) {
-    final title = name.trim().toLowerCase().split(_byline).first;
+  static int _hash(String text) {
     final hash =
-        title.codeUnits.fold<int>(0, (a, b) => (a * 31 + b) & 0x7fffffff);
+        text.codeUnits.fold<int>(0, (a, b) => (a * 31 + b) & 0x7fffffff);
     return hash ^ (hash >> 17);
   }
 
-  // Separate the scene and palette choices so all 60 pairs are reachable.
-  // Fold high and low bits together to vary colors even for short titles
-  // or titles that differ by just one trailing character.
-  Horizon get scene => Horizon
-      .values[(seed ~/ SunsetPalette.values.length) % Horizon.values.length];
-  SunsetPalette get palette =>
-      SunsetPalette.values[(seed ^ (seed >> 9)) % SunsetPalette.values.length];
+  static final _showScenes = Horizon.values.where((h) => h.isOriginal).toList();
+
+  factory ShowArt.forName(String name) {
+    final seed = _hash(name.trim().toLowerCase().split(_byline).first);
+    // Keep the original six-scene rotation for show covers and live radio.
+    final paletteCount = SunsetPalette.values.length;
+    return ShowArt._(
+        seed,
+        _showScenes[(seed ~/ paletteCount) % _showScenes.length],
+        SunsetPalette.values[(seed ^ (seed >> 9)) % paletteCount]);
+  }
+
+  factory ShowArt.forEpisode(Episode episode,
+      {Show? show, bool offlineAlternate = false}) {
+    final base = ShowArt.forName(episode.show);
+    final seed = _hash(episode.id);
+    final preferred = _preferred(episode, base.seed);
+    final alternate = show == null
+        ? offlineAlternate
+        : alternateIds(show).contains(episode.id);
+    return ShowArt._(seed, alternate ? _alternate(preferred, seed) : preferred,
+        base.palette);
+  }
+
+  static Horizon _alternate(Horizon scene, int seed) {
+    final step = 1 + seed % (Horizon.values.length - 1);
+    return Horizon.values[(scene.index + step) % Horizon.values.length];
+  }
+
+  // Cache by archive snapshot, never by the filtered or sorted list on screen.
+  static final _alternates = Expando<Set<String>>();
+  static Set<String> alternateIds(Show show) =>
+      _alternates[show] ??= _assign(show);
+
+  static Set<String> _assign(Show show) {
+    final seed = ShowArt.forName(show.name).seed;
+    final result = <String>{};
+    Horizon? previous;
+    // The archive stores newest first. Adding a new release must not move
+    // older covers. Only resolve collisions, e.g. two sets on the same day.
+    for (final episode in show.episodes.reversed) {
+      var scene = _preferred(
+          episode,
+          episode.show == show.name
+              ? seed
+              : ShowArt.forName(episode.show).seed);
+      if (scene == previous) {
+        result.add(episode.id);
+        scene = _alternate(scene, _hash(episode.id));
+      }
+      previous = scene;
+    }
+    return Set.unmodifiable(result);
+  }
+
+  // Downloads and listening history may store the formatted displayName.
+  static final _displayDate = RegExp(r'^(\d{4})\.(\d{2})\.(\d{2}) - ');
+  static Horizon _preferred(Episode episode, int seed) {
+    final date = episode.date;
+    final stamp = date == null ? _displayDate.firstMatch(episode.name) : null;
+    final day = date != null
+        ? DateTime.utc(date.year, date.month, date.day)
+        : stamp == null
+            ? null
+            : DateTime.utc(int.parse(stamp[1]!), int.parse(stamp[2]!),
+                int.parse(stamp[3]!));
+    final days = day == null
+        ? null
+        : day.millisecondsSinceEpoch ~/ Duration.millisecondsPerDay;
+    // Advancing nine slots per week visits all 14 scenes before repeating.
+    final offset = days == null ? _hash(episode.id) : days + 2 * (days ~/ 7);
+    return Horizon.values[(seed + offset) % Horizon.values.length];
+  }
 }

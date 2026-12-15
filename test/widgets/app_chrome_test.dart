@@ -14,6 +14,9 @@ import 'package:bassdrive_radio/services/audio_player_service.dart';
 import 'package:bassdrive_radio/services/download_service.dart';
 import 'package:bassdrive_radio/services/storage_service.dart';
 import 'package:bassdrive_radio/services/sync/sync_record.dart';
+import 'package:bassdrive_radio/ui/player/horizon_painter.dart';
+import 'package:bassdrive_radio/ui/player/player_hero_cover.dart';
+import 'package:bassdrive_radio/ui/player/show_art.dart';
 import 'package:bassdrive_radio/ui/player/shortwave_wordmark.dart';
 import 'package:bassdrive_radio/utils/platform_utils.dart';
 import 'package:bassdrive_radio/utils/theme.dart';
@@ -235,6 +238,144 @@ void main() {
     });
   }
 
+  testWidgets(
+      'same-day artwork survives filtering, playback and an offline restart',
+      (tester) async {
+    const name = 'Night shift';
+    final first = _archiveEpisode('20261201-010000-Part one', name, 'a');
+    final second = _archiveEpisode('20261201-020000-Part two', name, 'b');
+    final data = ApiResponse(live: 'https://example.com/live', archive: {
+      'Tuesday': ArchiveDay(day: 'Tuesday', shows: [
+        Show(name: name, episodes: [second, first]),
+      ]),
+    });
+    final storage = StorageService();
+    await storage.addToFavourites(second.id);
+    final player = _FakeAudioPlayerService()
+      ..duration = const Duration(hours: 1);
+    await tester.pumpWidget(
+        _archiveTestApp(_RefreshApiService(data, data), player: player));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Latest'));
+    await tester.pumpAndSettle();
+
+    List<Horizon> scenes(Episode episode) {
+      final covers = find.byWidgetPredicate(
+          (w) => w is PlayerHeroCover && w.episode?.id == episode.id);
+      final paintings = tester.widgetList<CustomPaint>(
+          find.descendant(of: covers, matching: find.byType(CustomPaint)));
+      return paintings
+          .map((w) => (w.painter as HorizonPainter).art.scene)
+          .toList();
+    }
+
+    final scene = scenes(second).single;
+    expect(scene, isNot(scenes(first).single));
+    expect(scene, isNot(ShowArt.forEpisode(second).scene));
+    await tester.tap(find.text('Favourites'));
+    await tester.pumpAndSettle();
+    expect(scenes(second), [scene]);
+    await player.playEpisode(second);
+    await tester.pumpAndSettle();
+    expect(scenes(second), [scene, scene]);
+    await tester.tap(find.text('Radio'));
+    await tester.pumpAndSettle();
+    expect(scenes(second), [scene]);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await storage.initialize();
+    final offline = _archiveEpisode(second.displayName, name, 'b');
+    await tester.pumpWidget(
+        Center(child: PlayerHeroCover(name: name, episode: offline, size: 48)));
+    expect(scenes(offline), [scene]);
+  });
+
+  testWidgets(
+      'played status follows the exact recording across archive and favourites',
+      (tester) async {
+    final storage = StorageService();
+    const name = 'Night shift';
+    final older = _archiveEpisode('[2026.11.01] Older', name, 'old');
+    final newer = _archiveEpisode('[2026.11.08] Newer', name, 'new');
+    final data = ApiResponse(live: 'https://example.com/live', archive: {
+      'Monday': ArchiveDay(day: 'Monday', shows: [
+        Show(name: name, episodes: [older, newer]),
+      ]),
+    });
+    await storage.markEpisodeCompleted(older.id);
+    await storage.addToFavourites(older.id);
+    final player = _FakeAudioPlayerService()
+      ..duration = const Duration(hours: 1);
+    await tester.pumpWidget(
+        _archiveTestApp(_RefreshApiService(data, data), player: player));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Latest played'), findsNothing);
+    await tester.tap(find.text('Latest'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Played'), findsOneWidget);
+    final row = find.ancestor(
+        of: find.byTooltip('Played'), matching: find.byType(ShowListItem));
+    expect(tester.widget<ShowListItem>(row).recording?.id, older.id);
+    final artwork = tester.getRect(
+        find.descendant(of: row, matching: find.byType(PlayerHeroCover)));
+    expect(find.text('PLAYED'), findsOneWidget);
+    final mark = tester.getRect(find.byType(PlayedWordmark));
+    expect(mark.top, greaterThan(artwork.center.dy));
+    expect(artwork.contains(mark.topLeft), isTrue);
+    expect(mark.right, lessThanOrEqualTo(artwork.right));
+    expect(mark.bottom, lessThanOrEqualTo(artwork.bottom));
+    final firstRow = find.byType(ShowListItem).first;
+    final originalBounds = tester.getRect(firstRow);
+    await tester.tap(find.byTooltip('More options').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mark as played'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Played'), findsNWidgets(2));
+    expect(tester.getRect(firstRow), originalBounds);
+    expect(player.episodeStarts, 0);
+    await tester.tap(find.text('Favourites'));
+    await tester.pumpAndSettle();
+    expect(
+        find.descendant(
+            of: find.byType(EpisodeListItem),
+            matching: find.byTooltip('Played')),
+        findsOneWidget);
+    await player.playEpisode(older);
+    player.emitPosition(const Duration(minutes: 5));
+    await tester.pumpAndSettle();
+    expect(
+        find.descendant(
+            of: find.byType(EpisodeListItem),
+            matching: find.byTooltip('Played')),
+        findsOneWidget);
+    expect(find.byTooltip('Played'), findsNWidgets(2));
+    expect(find.byType(PlayedWordmark), findsNWidgets(2));
+    expect(find.textContaining('% played'), findsNothing);
+    await tester.tap(find.byTooltip('More options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mark as unplayed'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Played'), findsNothing);
+    expect(find.byType(PlayedWordmark), findsNothing);
+    expect(await storage.getProgress(older.id), isNull);
+    expect(await storage.isEpisodeCompleted(newer.id), isTrue);
+    expect(player.position, const Duration(minutes: 5));
+    expect(player.queue, isEmpty);
+    await tester.tap(find.text('Radio'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Player options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mark as played'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Played'), findsOneWidget);
+    expect(find.byType(PlayedWordmark), findsOneWidget);
+    expect(player.episodeStarts, 1);
+  });
+
   testWidgets('imported completion and reset refresh the row and shelf',
       (tester) async {
     final storage = StorageService();
@@ -265,7 +406,7 @@ void main() {
     });
     await tester.pumpAndSettle();
     expect(find.text('CONTINUE LISTENING'), findsNothing);
-    expect(find.text('Followed, Played'), findsOneWidget);
+    expect(find.byTooltip('Played'), findsOneWidget);
     await storage.mergeSync(state.device, {
       'relay': [
         SyncRecord(SyncField.progressReset, '', true, timestamp + 1,
@@ -275,7 +416,7 @@ void main() {
       'relay'
     });
     await tester.pumpAndSettle();
-    expect(find.text('Followed, Played'), findsNothing);
+    expect(find.byTooltip('Played'), findsNothing);
     expect(find.text('CONTINUE LISTENING'), findsNothing);
   });
 
@@ -1126,6 +1267,9 @@ void main() {
     await tester.tap(find.text('Archive'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Play latest from No recordings'), findsNothing);
+    await StorageService().markEpisodeCompleted(newer.id);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Latest played'), findsOneWidget);
     final play = find.byTooltip('Play latest from $name');
     await tester.tap(play);
     await tester.pumpAndSettle();
@@ -1162,6 +1306,20 @@ void main() {
             .show
             .episodes,
         [newer, older]);
+    for (final episode in [newer, older]) {
+      final row = find.widgetWithText(EpisodeListItem, episode.title);
+      final cover =
+          find.descendant(of: row, matching: find.byType(PlayerHeroCover));
+      expect(tester.widget<PlayerHeroCover>(cover).name, name);
+      expect(
+          find.descendant(
+              of: row, matching: find.text('Aired ${episode.dateLabel}')),
+          findsOneWidget);
+      expect(find.descendant(of: row, matching: find.byType(PlayedWordmark)),
+          episode == newer ? findsOneWidget : findsNothing);
+    }
+    expect(find.text("NOV '26"), findsNothing);
+    expect(find.byTooltip('Add to favourites'), findsNWidgets(2));
     expect(player.episodeStarts, 2);
   });
 
@@ -1235,6 +1393,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(FullPlayer), findsNothing);
     expect(find.byType(MiniPlayer), findsOneWidget);
+    for (final width in [720.0, 719.0, 400.0, 1099.0, 1100.0]) {
+      tester.view.physicalSize = Size(width, 560);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(
+          find.byType(width >= 1100 ? FullPlayer : MiniPlayer), findsOneWidget);
+    }
     expect(player.episodeStarts, 1);
   });
 
@@ -2178,7 +2343,7 @@ class _FakeAudioPlayerService extends ChangeNotifier with FakePlayerQueue {
   }
 
   @override
-  Duration get duration => Duration.zero;
+  Duration duration = Duration.zero;
 
   @override
   String? get error => null;

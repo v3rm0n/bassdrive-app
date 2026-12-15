@@ -8,6 +8,7 @@ import '../services/storage_service.dart';
 import '../ui/theme/app_theme_tokens.dart';
 import 'action_strip.dart';
 import 'interactive_tile.dart';
+import 'played_badge.dart';
 
 Future<void> editNote(
     BuildContext context, StorageService storage, LiveMoment moment) async {
@@ -98,7 +99,15 @@ class _LiveMomentsState extends State<LiveMoments> {
                                   final e = options[i];
                                   return InteractiveTile(
                                       title: Text(e.show),
-                                      subtitle: Text(e.displayName),
+                                      subtitle: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(e.displayName),
+                                            EpisodePlayedBadge(
+                                                episode: e,
+                                                storage: widget.storage),
+                                          ]),
                                       leading: suggested.contains(e)
                                           ? const Icon(Icons.star_outline)
                                           : null,
@@ -141,6 +150,8 @@ class _LiveMomentsState extends State<LiveMoments> {
                   : matches.isEmpty
                       ? 'Waiting for a recording'
                       : '${matches.length} possible recordings'),
+              if (episode != null)
+                EpisodePlayedBadge(episode: episode, storage: widget.storage),
               if (episode != null && offset != null) ...[
                 const SizedBox(height: AppSpacing.sm),
                 ActionStrip(raised: true, children: [

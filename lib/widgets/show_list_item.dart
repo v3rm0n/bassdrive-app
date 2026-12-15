@@ -2,13 +2,17 @@ import 'package:flutter/material.dart';
 
 import '../models/episode.dart';
 import '../models/show.dart';
+import '../services/storage_service.dart';
 import '../ui/player/player_hero_cover.dart';
 import '../ui/theme/app_theme_tokens.dart';
 import '../ui/theme/interaction.dart';
 import 'action_strip.dart';
+import 'played_badge.dart';
+import 'played_menu_item.dart';
 
 class ShowListItem extends StatelessWidget {
   final Show show;
+  final StorageService storageService;
   final VoidCallback onTap;
   final String? dayLabel;
   final bool isFollowed;
@@ -19,6 +23,7 @@ class ShowListItem extends StatelessWidget {
   const ShowListItem({
     super.key,
     required this.show,
+    required this.storageService,
     required this.onTap,
     this.dayLabel,
     this.isFollowed = false,
@@ -31,7 +36,8 @@ class ShowListItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final count = show.episodes.length;
-    final date = (recording ?? show.episodes.firstOrNull)?.date;
+    final episode = recording ?? show.episodes.firstOrNull;
+    final date = episode?.date;
     final when = date == null
         ? null
         : '${date.day} ${Episode.monthNames[date.month - 1].substring(0, 3)} ${date.year}';
@@ -59,7 +65,17 @@ class ShowListItem extends StatelessWidget {
           decoration: const BoxDecoration(
               border: Border(bottom: BorderSide(color: AppColors.outline))),
           child: Row(children: [
-            PlayerHeroCover(name: show.name, size: 48),
+            PlayedOverlay(
+              badge: episode == null
+                  ? null
+                  : EpisodePlayedBadge(
+                      episode: episode,
+                      storage: storageService,
+                      style: PlayedStyle.cover,
+                      latest: recording == null),
+              child: PlayerHeroCover(
+                  name: show.name, episode: recording, show: show, size: 48),
+            ),
             const SizedBox(width: 12),
             Expanded(
                 child: Column(
@@ -82,6 +98,14 @@ class ShowListItem extends StatelessWidget {
                   FollowShowButton(
                       isFollowed: isFollowed, onPressed: onToggleFollow!),
                 if (playback != null) playback!,
+                if (recording != null)
+                  PopupMenuButton<void>(
+                    tooltip: 'More options',
+                    icon: const Icon(Icons.more_vert, size: 20),
+                    itemBuilder: (context) => [
+                      playedMenuItem<void>(context, storageService, recording!),
+                    ],
+                  ),
               ]),
             ],
           ]),

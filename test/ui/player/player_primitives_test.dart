@@ -15,6 +15,22 @@ void main() {
     expect(desktop.posterHeight(archive: false), 440);
   });
 
+  test('resizing the player keeps the artwork and spacing continuous', () {
+    for (final archive in [false, true]) {
+      double extent(double height) {
+        final scale = PlayerLayoutScale.forViewport(620, height);
+        return scale.posterHeight(archive: archive) +
+            scale.metadataTopSpacing +
+            scale.actionsTopSpacing +
+            (archive ? scale.timelineBottomSpacing : 0);
+      }
+
+      for (double height = 560; height <= 760; height++) {
+        expect(extent(height) - extent(height - 1), inInclusiveRange(0, 1.5));
+      }
+    }
+  });
+
   testWidgets('TimelineProgressRow hides for live playback', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

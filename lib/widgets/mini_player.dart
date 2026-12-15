@@ -1,23 +1,30 @@
 import 'package:flutter/material.dart';
 
+import '../models/show_index.dart';
 import '../services/audio_player_service.dart';
+import '../services/storage_service.dart';
 import '../ui/player/player_hero_cover.dart';
 import '../ui/player/volume_control.dart';
 import '../ui/theme/app_theme_tokens.dart';
 import '../ui/theme/interaction.dart';
 import '../utils/platform_utils.dart';
+import 'played_badge.dart';
 
 /// Compact broadcast transport dock shown above bottom navigation (mobile)
 /// or at the bottom of the content console (desktop) while browsing lists.
 class MiniPlayer extends StatelessWidget {
   final AudioPlayerService playerService;
+  final StorageService storageService;
   final String? nowPlaying;
+  final ShowIndex? showIndex;
   final VoidCallback onTap;
 
   const MiniPlayer({
     super.key,
     required this.playerService,
+    required this.storageService,
     this.nowPlaying,
+    this.showIndex,
     required this.onTap,
   });
 
@@ -86,11 +93,20 @@ class MiniPlayer extends StatelessWidget {
                     ),
                     child: Row(
                       children: [
-                        PlayerHeroCover(
-                            name: isLive
-                                ? liveTitle ?? 'Bassdrive'
-                                : episode!.show,
-                            size: 46),
+                        PlayedOverlay(
+                            badge: isLive || episode == null
+                                ? null
+                                : EpisodePlayedBadge(
+                                    episode: episode,
+                                    storage: storageService,
+                                    style: PlayedStyle.cover),
+                            child: PlayerHeroCover(
+                                name: isLive
+                                    ? liveTitle ?? 'Bassdrive'
+                                    : episode!.show,
+                                episode: isLive ? null : episode,
+                                show: showIndex?.shows[episode?.show],
+                                size: 46)),
                         const SizedBox(width: AppSpacing.sm),
                         Expanded(
                           child: Column(

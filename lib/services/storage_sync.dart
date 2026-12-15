@@ -202,6 +202,12 @@ extension StorageSync on StorageService {
     SyncField field,
     String id,
     Object? value,
+  ) =>
+      _rememberSyncChanges(id, {field: value});
+
+  Future<void> _rememberSyncChanges(
+    String id,
+    Map<SyncField, Object?> changes,
   ) async {
     final current = syncState;
     if (current == null) return;
@@ -211,7 +217,9 @@ extension StorageSync on StorageService {
       Map.of(current.records),
       Map.of(current.pending),
     );
-    _setLocalSyncRecord(state, field, id, value);
+    for (final change in changes.entries) {
+      _setLocalSyncRecord(state, change.key, id, change.value);
+    }
     await _saveSyncState(state, notify: true);
   }
 

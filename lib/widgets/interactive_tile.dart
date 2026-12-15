@@ -43,7 +43,11 @@ class InteractiveTile extends StatelessWidget {
 /// PopupMenuItem paints a square InkWell all the way to the menu edges.
 class AppMenuItem<T> extends PopupMenuItem<T> {
   const AppMenuItem(
-      {super.key, required super.value, super.enabled, required super.child});
+      {super.key,
+      super.value,
+      super.onTap,
+      super.enabled,
+      required super.child});
 
   @override
   PopupMenuItemState<T, AppMenuItem<T>> createState() => _AppMenuItemState<T>();

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/episode.dart';
+import '../models/show_index.dart';
 import '../services/audio_player_service.dart';
 import '../services/download_service.dart';
 import '../services/storage_service.dart';
@@ -13,11 +14,13 @@ class DownloadsScreen extends StatefulWidget {
   final AudioPlayerService playerService;
   final StorageService storageService;
   final VoidCallback? onPlayEpisode;
+  final ShowIndex? showIndex;
   const DownloadsScreen({
     super.key,
     required this.playerService,
     required this.storageService,
     this.onPlayEpisode,
+    this.showIndex,
   });
 
   @override
@@ -271,12 +274,14 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                     itemCount: downloadedEpisodes.length,
                     itemBuilder: (context, index) {
                       final downloaded = downloadedEpisodes[index];
-                      final episode = Episode(
-                        name: downloaded.episodeName,
-                        show: downloaded.showName,
-                        url: downloaded.originalUrl,
-                        encodedUrl: downloaded.originalUrl,
-                      );
+                      final episode =
+                          widget.showIndex?.episodes[downloaded.episodeId] ??
+                              Episode(
+                                name: downloaded.episodeName,
+                                show: downloaded.showName,
+                                url: downloaded.originalUrl,
+                                encodedUrl: downloaded.episodeId,
+                              );
 
                       return Dismissible(
                         key: Key(downloaded.episodeId),
@@ -297,38 +302,36 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                         child: EpisodeListItem(
                           key: ValueKey(episode.id),
                           episode: episode,
+                          show: widget.showIndex?.shows[episode.show],
                           playerService: widget.playerService,
                           storageService: widget.storageService,
                           onOpenPlayer: widget.onPlayEpisode,
                           detail: downloaded.formattedFileSize,
-                          trailing: ActionStrip.compact(
-                            children: [
-                              if (downloaded.type == DownloadType.auto)
-                                StripAction(
-                                  label: 'Keep downloaded',
-                                  icon: Padding(
-                                    padding: const EdgeInsets.all(4),
-                                    child: FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: Text('AUTO',
-                                          style: AppTypography.kicker(
-                                              size: 9, letterSpacing: 0.6)),
-                                    ),
-                                  ),
-                                  onPressed: () =>
-                                      _downloadService.downloadEpisode(episode,
-                                          type: DownloadType.manual),
-                                ),
+                          trailingActions: [
+                            if (downloaded.type == DownloadType.auto)
                               StripAction(
-                                icon: const Icon(Icons.delete_outline),
-                                label: 'Delete download',
-                                onPressed: () => _deleteDownload(
-                                    downloaded.episodeId,
-                                    downloaded.episodeName),
-                                color: AppColors.error,
+                                label: 'Keep downloaded',
+                                icon: Padding(
+                                  padding: const EdgeInsets.all(4),
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text('AUTO',
+                                        style: AppTypography.kicker(
+                                            size: 9, letterSpacing: 0.6)),
+                                  ),
+                                ),
+                                onPressed: () =>
+                                    _downloadService.downloadEpisode(episode,
+                                        type: DownloadType.manual),
                               ),
-                            ],
-                          ),
+                            StripAction(
+                              icon: const Icon(Icons.delete_outline),
+                              label: 'Delete download',
+                              onPressed: () => _deleteDownload(
+                                  downloaded.episodeId, downloaded.episodeName),
+                              color: AppColors.error,
+                            ),
+                          ],
                         ),
                       );
                     },

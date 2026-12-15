@@ -1,5 +1,7 @@
 import 'dart:ui' as ui;
 
+import 'package:bassdrive_radio/models/episode.dart';
+import 'package:bassdrive_radio/models/show.dart';
 import 'package:bassdrive_radio/ui/player/horizon_painter.dart';
 import 'package:bassdrive_radio/ui/player/player_hero_cover.dart';
 import 'package:bassdrive_radio/ui/player/show_art.dart';
@@ -22,18 +24,71 @@ void main() {
     }
   });
 
+  Episode recording(String name, String id,
+          {String show = 'Translation Sound - Rogue State'}) =>
+      Episode(name: name, show: show, url: id, encodedUrl: id);
+
+  test(
+      'weekly recordings cycle through every scene without changing the show palette',
+      () {
+    final episodes = [
+      for (int i = 0; i < 14; i++)
+        recording(
+            '[${DateTime.utc(2026, 12, 14 - 7 * i).toIso8601String().substring(0, 10).replaceAll('-', '.')}] Set',
+            'id-$i'),
+    ];
+    final show = Show(name: episodes.first.show, episodes: episodes);
+    final original = ShowArt.forName(show.name);
+    expect(original.scene, Horizon.orbit);
+    expect(original.palette, SunsetPalette.violet);
+    final covers = [
+      for (final episode in episodes) ShowArt.forEpisode(episode, show: show)
+    ];
+    expect(covers.map((art) => art.scene), unorderedEquals(Horizon.values));
+    expect(covers.map((art) => art.palette), everyElement(original.palette));
+    for (final (i, episode) in episodes.indexed) {
+      final offline =
+          ShowArt.forEpisode(recording(episode.displayName, episode.id));
+      expect(offline.scene, covers[i].scene);
+      expect(offline.seed, covers[i].seed);
+    }
+  });
+
+  test(
+      'same-day and undated neighbours differ and new releases preserve prior assignments',
+      () {
+    final episodes = [
+      for (int i = 0; i < 32; i++)
+        recording(i < 16 ? '20261214-120000-Set $i' : 'Set $i', 'id-$i'),
+    ];
+    final show = Show(name: episodes.first.show, episodes: episodes);
+    final refreshed = Show(name: show.name, episodes: [
+      recording('[2026.12.21] New', 'new'),
+      ...episodes.map((e) => Episode.fromJson(e.toJson())),
+    ]);
+    Horizon? previous;
+    for (final episode in episodes) {
+      final art = ShowArt.forEpisode(episode, show: show);
+      expect(art.scene, isNot(previous));
+      expect(ShowArt.forEpisode(episode, show: refreshed).scene, art.scene);
+      previous = art.scene;
+    }
+  });
+
   test('every landscape can use every palette and paint at both sizes', () {
     final examples = <(Horizon, SunsetPalette), ShowArt>{};
     for (var i = 0; i < 2000; i++) {
-      final art = ShowArt.forName('Show $i live on Bassdrive');
+      final art = ShowArt.forEpisode(
+          recording('Set', 'episode-$i', show: 'Show $i live on Bassdrive'));
       examples[(art.scene, art.palette)] = art;
     }
-    expect(examples, hasLength(60));
+    expect(examples, hasLength(140));
     for (final art in examples.values) {
       final recorder = ui.PictureRecorder();
       final canvas = Canvas(recorder);
       HorizonPainter(art, true, 0).paint(canvas, const Size.square(48));
       HorizonPainter(art, false, 44).paint(canvas, const Size(390, 364));
+      HorizonPainter(art, false, 0).paint(canvas, const Size(620, 180));
       expect(canvas.getSaveCount(), 1);
       recorder.endRecording().dispose();
     }

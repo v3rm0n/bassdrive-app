@@ -179,6 +179,18 @@ Win32Window::MessageHandler(HWND hwnd,
                             WPARAM const wparam,
                             LPARAM const lparam) noexcept {
   switch (message) {
+    case WM_GETMINMAXINFO: {
+      // Keep 400 x 560 logical pixels available inside the window frame.
+      const UINT dpi = GetDpiForWindow(hwnd);
+      RECT bounds = {0, 0, MulDiv(400, dpi, 96), MulDiv(560, dpi, 96)};
+      AdjustWindowRectExForDpi(&bounds, GetWindowLong(hwnd, GWL_STYLE), FALSE,
+                               GetWindowLong(hwnd, GWL_EXSTYLE), dpi);
+      auto* limits = reinterpret_cast<MINMAXINFO*>(lparam);
+      limits->ptMinTrackSize = {bounds.right - bounds.left,
+                                bounds.bottom - bounds.top};
+      return 0;
+    }
+
     case WM_DESTROY:
       window_handle_ = nullptr;
       Destroy();

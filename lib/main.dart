@@ -25,6 +25,7 @@ import 'services/car_library.dart';
 import 'services/download_service.dart';
 import 'services/storage_service.dart';
 import 'services/sync/app_sync_service.dart';
+import 'ui/player/show_art.dart';
 import 'ui/theme/app_theme_tokens.dart';
 import 'utils/platform_utils.dart';
 import 'utils/theme.dart';
@@ -146,6 +147,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final Set<int> _visitedTabs = {0};
   final _showIndex = ValueNotifier(ShowIndex(const {}));
   Map<String, ArchiveDay>? _indexedArchive;
+  bool _artworkCachePending = false;
   int _openArchiveViews = 0;
   Timer? _nowPlayingTimer;
   Object? _nowPlayingRequest;
@@ -319,6 +321,12 @@ class _HomeScreenState extends State<HomeScreen> {
       _indexedArchive = data.archive;
       _showIndex.value = ShowIndex(data.archive);
       _playerService.showIndex = _showIndex.value;
+      _artworkCachePending = data.archive.isNotEmpty;
+    }
+    // Batch concurrent day loads, including when the last request failed.
+    if (_artworkCachePending && data != null && _archive.loadingDays.isEmpty) {
+      _artworkCachePending = false;
+      unawaited(_cacheOfflineArtwork(data.hasAllArchiveDays));
     }
     final live = data?.live;
     if (live != null && live != _registeredLiveUrl) {
@@ -334,6 +342,17 @@ class _HomeScreenState extends State<HomeScreen> {
       unawaited(_maybeLoadFavouritesArchive());
     }
     setState(() {});
+  }
+
+  Future<void> _cacheOfflineArtwork(bool complete) async {
+    final shows = _showIndex.value.shows.values;
+    try {
+      await _storageService.cacheArtworkAlternates(
+          shows.expand(ShowArt.alternateIds).toSet(),
+          complete: complete);
+    } catch (error) {
+      debugPrint('Could not cache offline artwork: $error');
+    }
   }
 
   Future<void> _refreshArchive({
@@ -630,6 +649,7 @@ class _HomeScreenState extends State<HomeScreen> {
           _buildTabSlot(
             tabIndex: 3,
             builder: () => DownloadsScreen(
+              showIndex: _showIndex.value,
               playerService: _playerService,
               storageService: _storageService,
               onPlayEpisode: _navigateToPlayer,
@@ -697,6 +717,8 @@ class _HomeScreenState extends State<HomeScreen> {
       isLiveAudio: _playerService.isLive,
       bottomDock: showMiniPlayer
           ? MiniPlayer(
+              showIndex: _showIndex.value,
+              storageService: _storageService,
               playerService: _playerService,
               onTap: _navigateToPlayer,
             )

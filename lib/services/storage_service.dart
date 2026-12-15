@@ -47,6 +47,7 @@ class StorageService {
   static const String _archivesTimeKey = 'archives_listening_time';
   static const String _autoDownloadEnabledKey = 'auto_download_enabled';
   static const String _endOfEpisodeBehaviorKey = 'end_of_episode_behavior';
+  static const String _artAlternatesKey = 'episode_art_alternates';
   static const String _archiveCacheKey = 'cached_archive_response';
   static const String _archiveCacheFetchedAtKey = 'cached_archive_fetched_at';
   static const String _lastPlayedEpisodeKey = 'last_played_episode';
@@ -59,6 +60,7 @@ class StorageService {
   SharedPreferences? _prefs;
   Set<String>? _favouritesCache;
   Set<String>? _completedCache;
+  Set<String> _artAlternates = {};
   Set<String> _followedShowsCache = {};
   Future<void>? _appStateWrite;
   StoredSyncState? _storedSyncState;
@@ -91,6 +93,7 @@ class StorageService {
   Future<void> initialize() async {
     _prefs = await SharedPreferences.getInstance();
     _storedSyncState = await _readSyncState();
+    _artAlternates = (_prefs!.getStringList(_artAlternatesKey) ?? []).toSet();
     final savedVolume = _prefs!.get(_playbackVolumeKey);
     _playbackVolume = savedVolume is double ? savedVolume.clamp(0.0, 1.0) : 1.0;
     _favouritesCache = (_prefs!.getStringList(_favouritesKey) ?? []).toSet();
@@ -193,6 +196,21 @@ class StorageService {
       final saved = await _prefs!.setDouble(_playbackVolumeKey, clamped);
       if (!saved) throw StateError('Could not save playback volume');
       _playbackVolume = clamped;
+    });
+  }
+
+  // Keep only the exceptions to date-based artwork for offline playback.
+  bool usesAlternateArtwork(String id) => _artAlternates.contains(id);
+
+  Future<void> cacheArtworkAlternates(Set<String> ids,
+      {required bool complete}) {
+    final next = complete ? ids : _artAlternates.union(ids);
+    if (setEquals(_artAlternates, next)) return Future.value();
+    return _queueAppStateWrite(() async {
+      if (_prefs == null) await initialize();
+      if (await _prefs!.setStringList(_artAlternatesKey, next.toList())) {
+        _artAlternates = next;
+      }
     });
   }
 
@@ -406,11 +424,32 @@ class StorageService {
         if (_prefs == null) await initialize();
 
         final completed = _ensureCompletedCache();
-        if (completed.add(episodeId)) {
-          await _prefs!.setStringList(_completedKey, completed.toList());
+        if (!completed.contains(episodeId)) {
+          final updated = {...completed, episodeId};
+          if (!await _prefs!.setStringList(_completedKey, updated.toList())) {
+            throw StateError('Could not mark episode as played');
+          }
+          _completedCache = updated;
           await _rememberSyncChange(SyncField.completed, episodeId, true);
         }
 
+        _progressVersion.value++;
+      });
+
+  /// Remove both records so an old checkpoint cannot resume near the end.
+  Future<void> markEpisodeUnplayed(String episodeId) =>
+      _queueAppStateWrite(() async {
+        if (_prefs == null) await initialize();
+        final completed = Set.of(_ensureCompletedCache())..remove(episodeId);
+        if (!await _prefs!.remove('$_progressKey.$episodeId') ||
+            !await _prefs!.setStringList(_completedKey, completed.toList())) {
+          throw StateError('Could not clear episode progress');
+        }
+        _completedCache = completed;
+        await _rememberSyncChanges(episodeId, {
+          SyncField.progress: null,
+          SyncField.completed: null,
+        });
         _progressVersion.value++;
       });
 
@@ -466,6 +505,7 @@ class StorageService {
       _storedSyncState = null;
       _syncChanges.value++;
       _followedShowsCache.clear();
+      _artAlternates.clear();
       _autoDownloadEnabled.value =
           _prefs!.getBool(_autoDownloadEnabledKey) ?? false;
       _endOfEpisodeBehavior.value = EndOfEpisodeBehavior.stop;

@@ -252,6 +252,7 @@ void main() {
         home: mini
             ? Scaffold(
                 body: MiniPlayer(
+                storageService: StorageService(),
                 playerService: player,
                 onTap: () => opens++,
               ))
@@ -1099,7 +1100,7 @@ void main() {
       home: Scaffold(
           body: EpisodeListItem(
         episode: _archiveEpisode,
-        withArtwork: true,
+        feed: true,
         playerService: _FakeAudioPlayerService(),
         storageService: StorageService(),
         downloadService: downloads,
