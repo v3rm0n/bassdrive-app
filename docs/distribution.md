@@ -80,7 +80,7 @@ Every release builds:
 
 ---
 
-## 5. macOS (Notarized DMG + Homebrew Cask) — Once Apple Developer is Approved
+## 5. macOS (DMG and Homebrew cask)
 
 ### Enable signing & notarization in CI
 1. In Apple Developer Portal, create a **Developer ID Application** certificate, export it from Keychain Access as `.p12`, and create an app-specific password at [account.apple.com](https://account.apple.com).
@@ -95,13 +95,24 @@ Every release builds:
 | `APPLE_APP_SPECIFIC_PASSWORD` | App-specific password for `notarytool` |
 | `APPLE_TEAM_ID` | 10-character Apple Team ID |
 
-### Homebrew Cask (Free one-command installs)
-1. Create a repo named `v3rm0n/homebrew-tap` and copy [`packaging/macos/bassdrive-radio.rb`](../packaging/macos/bassdrive-radio.rb) to `Casks/bassdrive-radio.rb`.
-2. Update `version` and `sha256` from the release's `SHA256SUMS.txt`. Users can then install via:
-   ```bash
-   brew tap v3rm0n/tap
-   brew install --cask bassdrive-radio
-   ```
+### Homebrew cask
+
+Install with `brew install --cask v3rm0n/tap/bassdrive-radio`.
+
+After GitHub publishes a stable release, [Update Homebrew tap](../.github/workflows/homebrew.yml)
+checks the tag against the version and build in that tag’s `pubspec.yaml` and verifies
+the published DMG against `SHA256SUMS.txt`. It commits only the version and SHA-256
+in the [live cask](https://github.com/v3rm0n/homebrew-tap/blob/main/Casks/bassdrive-radio.rb).
+It skips older versions and makes no commit when the cask already matches.
+
+To retry the latest stable release, run `gh workflow run homebrew.yml --ref main`
+in this repository. This leaves the app builds and GitHub release untouched.
+
+The `homebrew` GitHub environment allows `main` and release tags matching `v*.*.*`.
+Its `HOMEBREW_TAP_DEPLOY_KEY` secret holds the private half of a dedicated SSH
+deploy key with write access to `v3rm0n/homebrew-tap`. To rotate it, add the new
+public key to the tap, replace the environment secret, run the retry, then remove
+the old deploy key.
 
 ---
 

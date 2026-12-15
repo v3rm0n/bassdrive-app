@@ -16,6 +16,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Test Homebrew cask updater
+        run: python3 -B -m unittest discover -s packaging/macos
+
       - name: Read pinned Flutter version
         id: flutter-version
         run: |

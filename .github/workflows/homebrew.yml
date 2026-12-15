@@ -1,0 +1,70 @@
+name: Update Homebrew tap
+
+on:
+  workflow_call:
+  # Also handle releases published directly on GitHub.
+  release:
+    types: [published]
+  # Retry the latest stable release without rebuilding any platform.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bassdrive-homebrew
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.repository == 'v3rm0n/bassdrive-app' && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    environment: homebrew
+    timeout-minutes: 10
+    steps:
+      - name: Check out updater
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the published DMG, checksums and tagged pubspec
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          fi
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release download "$tag" --dir "$RUNNER_TEMP" \
+            -p Bassdrive-Radio-macOS.dmg -p SHA256SUMS.txt
+          gh api "repos/$GITHUB_REPOSITORY/contents/pubspec.yaml?ref=$tag" \
+            -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/pubspec.yaml"
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+
+      - name: Check out the Homebrew tap
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: v3rm0n/homebrew-tap
+          ref: main
+          path: tap
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+
+      - name: Verify the release and update the cask
+        run: |
+          python3 packaging/macos/update_cask.py "$RELEASE_TAG" "$RUNNER_TEMP" tap/Casks/bassdrive-radio.rb
+          ruby -c tap/Casks/bassdrive-radio.rb
+
+      - name: Publish only the Bassdrive cask
+        working-directory: tap
+        run: |
+          if git diff --quiet -- Casks/bassdrive-radio.rb; then
+            echo "No cask changes needed for $RELEASE_TAG"
+            git push --dry-run origin HEAD:main
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git diff --check -- Casks/bassdrive-radio.rb
+          git commit -m "Update Bassdrive Radio to $RELEASE_TAG" -- Casks/bassdrive-radio.rb
+          git push origin HEAD:main

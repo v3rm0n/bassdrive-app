@@ -216,6 +216,7 @@ flutter test test/readme_screenshots_test.dart --update-goldens --dart-define=SC
   - Runs `flutter analyze` and `flutter test`
   - Builds Android (APK + AAB), macOS (DMG), iOS (compile check or signed IPA + TestFlight), Windows (Setup EXE + MSIX + ZIP), and Linux (AppImage + DEB + tar.gz)
   - Publishes artifacts + `SHA256SUMS.txt` to GitHub Releases (and optional Winget submission)
+- Homebrew workflow (`.github/workflows/homebrew.yml`) verifies the published macOS DMG and updates `v3rm0n/homebrew-tap` after release. Run it manually on `main` to retry the latest stable release.
 - Web workflow: `.github/workflows/web.yml` (deploys PWA to GitHub Pages on `main`)
 - Full signing and store submission steps: `docs/distribution.md`
 
